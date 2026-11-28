@@ -46,7 +46,8 @@ class CoreTest {
         assertEquals(10000.0, p.remainingAmount, 0.001)
         assertEquals(listOf(LocalDate.of(2026, 12, 5)), p.unpaidDueIn(LocalDate.of(2026, 12, 1), LocalDate.of(2027, 1, 1)))
         val c = Circle(2000.0, 10, 7, 4, LocalDate.of(2026, 7, 25))
-        assertEquals(20000.0, c.payout, 0.001)
+        assertEquals(20000.0, c.pot, 0.001)
+        assertEquals(18000.0, c.payout, 0.001)
         assertEquals(LocalDate.of(2027, 1, 25), c.payoutDate)
     }
 
@@ -177,14 +178,42 @@ class CoreTest {
     @Test fun circleStatus() {
         val c = Circle(share = 500.0, months = 10, myTurn = 4, paid = 2, firstDue = LocalDate.of(2026, 10, 5))
         val st = Circles.status(c, false, LocalDate.of(2026, 11, 18))
-        assertEquals(8, st.installmentsLeft)
-        assertEquals(5000.0, st.payout, 0.001)
+        assertEquals(7, st.installmentsLeft)
+        assertEquals(4500.0, st.payout, 0.001)
         assertEquals(LocalDate.of(2027, 1, 5), st.payoutDate)
         assertEquals(48, st.daysToTurn)
         assertTrue(!st.collectNow && !st.finished)
         assertTrue(Circles.status(c, false, LocalDate.of(2027, 1, 5)).collectNow)
         val done = Circle(500.0, 10, 4, 10, LocalDate.of(2026, 10, 5))
         assertTrue(Circles.status(done, true, LocalDate.of(2027, 9, 1)).finished)
+    }
+
+    @Test fun needWantSplit() {
+        val s = NeedWant.split(listOf("NEED" to 600.0, "WANT" to 300.0, "" to 100.0, "NEED" to 200.0))
+        assertEquals(800.0, s.need, 0.001)
+        assertEquals(300.0, s.want, 0.001)
+        assertEquals(100.0, s.unmarked, 0.001)
+        assertEquals(67, s.percent(s.need))
+        assertTrue(s.any)
+        assertTrue(!NeedWant.split(listOf("" to 50.0)).any)
+        assertEquals(0, NeedWant.split(emptyList()).percent(0.0))
+    }
+
+    @Test fun circleTurnMonthHasNoShare() {
+        // 10 members, 6000 a month, my turn is month 4 (Jan 2027 when it starts in Oct 2026).
+        val c = Circle(6000.0, 10, 4, 3, LocalDate.of(2026, 10, 5))
+        assertEquals(54000.0, c.payout, 0.001)
+        assertEquals(60000.0, c.pot, 0.001)
+        assertEquals(6, c.remainingCount)
+        assertEquals(LocalDate.of(2026, 10, 5).plusMonths(4), c.nextDue)
+        assertEquals(3, c.skip)
+        // The turn month (Jan) is not an unpaid share; Feb is.
+        assertEquals(emptyList<LocalDate>(), c.unpaidDueIn(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 2, 1)))
+        assertEquals(1, c.unpaidDueIn(LocalDate.of(2027, 2, 1), LocalDate.of(2027, 3, 1)).size)
+        assertEquals(4, c.skipTurn())
+        assertEquals(3, Circle(6000.0, 10, 4, 2, LocalDate.of(2026, 10, 5)).skipTurn())
+        // Turn is the last month: nothing left once the one before is paid.
+        assertEquals(0, Circle(100.0, 3, 3, 2, LocalDate.of(2026, 1, 1)).remainingCount)
     }
 
     @Test fun wealthDerivedFromTheAccount() {
@@ -361,7 +390,7 @@ class CoreTest {
         assertEquals(63000.0, m[1].salary, 0.001)
         // Circle: 10 months from Oct 2026, my turn 5 = Feb 2027; shares 3 and 4 are Dec and Jan.
         assertEquals(3000.0, m[1].circleShares, 0.001)
-        assertEquals(30000.0, m[2].payout, 0.001)
+        assertEquals(27000.0, m[2].payout, 0.001)
         assertEquals(1000.0, m[2].loansOut, 0.001)
         assertEquals(12000.0, m[2].living, 0.001)
         // Fridge: paid 1 of 3, due Nov 20, Dec 20, Jan 20 -> unpaid are Dec and Jan.

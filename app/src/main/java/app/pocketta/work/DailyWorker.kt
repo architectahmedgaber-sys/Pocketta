@@ -25,6 +25,7 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val p = repo.prefs()
         if (p.onboarded) {
             repo.ensureSalary()
+            repo.skipCircleTurns()
             val today = LocalDate.now()
             val auto = runCatching { repo.autoPostBills(today) }.getOrDefault(emptyList())
             if (auto.isNotEmpty()) Notifier.autoPosted(applicationContext, auto, p.baseCurrency, p.lang)

@@ -50,7 +50,6 @@ fun MonthPlanScreen(repo: Repo, nav: Nav, prefs: Prefs) {
     val cur = prefs.baseCurrency
     var open by remember { mutableStateOf<Int?>(null) }
     var livingFor by remember { mutableStateOf<Int?>(null) }
-    var raiseFor by remember { mutableStateOf<Int?>(null) }
     var livingBaseText by remember(prefs.livingBase) { mutableStateOf(numText(prefs.livingBase)) }
     val listState = rememberLazyListState()
     var scrolled by remember { mutableStateOf(false) }
@@ -72,23 +71,14 @@ fun MonthPlanScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                     Gap(6)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { scope.launch { repo.set("livingBase", parseNumber(livingBaseText) ?: 0.0) } }) { Text("Save") }
-                        Gap(8)
-                        OutlinedButton(onClick = { raiseFor = nowYm }, modifier = Modifier.padding(start = 8.dp)) { Text("Salary raise") }
                     }
-                    if (prefs.salarySteps.isNotEmpty()) {
-                        Gap(8)
-                        for ((ym, v) in prefs.salarySteps.toSortedMap()) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("From " + Ym.toMonth(ym).atDay(1).format(monthYearFmt) + ": " + Money.short(v) + " " + cur, Modifier.weight(1f))
-                                TextButton(onClick = { raiseFor = ym }) { Text("Edit") }
-                            }
-                        }
-                    }
+                    Gap(8)
+                    Text("Salary and raises: change them in More, Income & salary.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             itemsIndexed(months, key = { _, m -> m.ym }) { _, m ->
                 MonthCard(m, cur, isNow = m.ym == nowYm, expanded = open == m.ym, onToggle = { open = if (open == m.ym) null else m.ym },
-                    onLiving = { livingFor = m.ym }, onRaise = { raiseFor = m.ym })
+                    onLiving = { livingFor = m.ym })
             }
         }
     }
@@ -111,33 +101,10 @@ fun MonthPlanScreen(repo: Repo, nav: Nav, prefs: Prefs) {
             NumberField("Living cost", t, { t = it }, suffix = cur)
         }
     }
-    raiseFor?.let { ym0 ->
-        var ym by remember(ym0) { mutableStateOf(ym0) }
-        var t by remember(ym0) { mutableStateOf(numText(prefs.salarySteps[ym0] ?: MonthValues.stepAt(prefs.salarySteps, ym0) ?: prefs.salary)) }
-        val v = parseNumber(t)
-        FormDialog(
-            "Salary from a month", onDismiss = { raiseFor = null },
-            saveEnabled = v != null && v > 0,
-            onDelete = if (prefs.salarySteps.containsKey(ym0)) ({
-                scope.launch { repo.set("salarySteps", MonthValues.format(prefs.salarySteps - ym0)) }; raiseFor = null
-            }) else null,
-            onSave = {
-                scope.launch {
-                    val base = if (ym != ym0) prefs.salarySteps - ym0 else prefs.salarySteps
-                    repo.set("salarySteps", MonthValues.format(base + (ym to (v ?: 0.0))))
-                }
-                raiseFor = null
-            },
-        ) {
-            Text("From this month on, the salary is this amount, until the next raise.", style = MaterialTheme.typography.bodySmall)
-            DateField("Month", Ym.start(ym), { if (it != null) ym = Ym.of(it) })
-            NumberField("Salary", t, { t = it }, suffix = cur)
-        }
-    }
 }
 
 @Composable
-private fun MonthCard(m: PlanMonth, cur: String, isNow: Boolean, expanded: Boolean, onToggle: () -> Unit, onLiving: () -> Unit, onRaise: () -> Unit) {
+private fun MonthCard(m: PlanMonth, cur: String, isNow: Boolean, expanded: Boolean, onToggle: () -> Unit, onLiving: () -> Unit) {
     val title = Ym.toMonth(m.ym).atDay(1).format(monthYearFmt)
     val bad = m.remaining < 0
     SectionCard(
@@ -178,7 +145,6 @@ private fun MonthCard(m: PlanMonth, cur: String, isNow: Boolean, expanded: Boole
                 Gap(6)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = onLiving) { Text("Change living cost") }
-                    OutlinedButton(onClick = onRaise) { Text("Salary from here") }
                 }
             }
         }

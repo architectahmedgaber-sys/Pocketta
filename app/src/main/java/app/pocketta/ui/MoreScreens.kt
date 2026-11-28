@@ -1,6 +1,9 @@
 package app.pocketta.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.pocketta.core.CycleMath
 import app.pocketta.core.Money
+import app.pocketta.core.MonthValues
+import app.pocketta.core.Ym
 import app.pocketta.data.Category
 import app.pocketta.data.Prefs
 import app.pocketta.data.Repo
@@ -104,7 +109,9 @@ fun IncomeScreen(repo: Repo, nav: Nav, prefs: Prefs) {
     val txFlow = remember(cycle.start) { repo.dao.txnsFlow(cycle.start.toEpochDay(), cycle.nextStart.toEpochDay()) }
     val txns by txFlow.collectAsState(initial = emptyList())
     val incomes = txns.filter { it.type == TxType.INCOME }
-    var salary by remember { mutableStateOf(numText(prefs.salary)) }
+    val curYm = repo.salaryYm(prefs)
+    var salary by remember { mutableStateOf(numText(MonthValues.stepAt(prefs.salarySteps, curYm) ?: prefs.salary)) }
+    var fromYm by remember { mutableStateOf(curYm) }
     var day by remember { mutableStateOf(prefs.salaryDay.toString()) }
     var savings by remember { mutableStateOf(numText(prefs.savingsPerMonth)) }
     var household by remember { mutableStateOf(numText(prefs.household)) }
@@ -113,9 +120,15 @@ fun IncomeScreen(repo: Repo, nav: Nav, prefs: Prefs) {
             item {
                 SectionCard(Modifier.padding(16.dp)) {
                     Label("Monthly salary")
-                    Text("Added by itself every month on its day. If one month is different, edit it in Spend.", style = MaterialTheme.typography.bodySmall)
+                    Text("Added by itself every month on its day. Change it here, in one place.", style = MaterialTheme.typography.bodySmall)
                     Gap(8)
                     NumberField("Salary", salary, { salary = it }, suffix = prefs.baseCurrency)
+                    Gap(8)
+                    DateField("The new salary counts from", Ym.start(fromYm), { if (it != null) fromYm = Ym.of(it) })
+                    Text(
+                        "This month or earlier: the salary already recorded is corrected too. A later month: it changes then, and nothing before it moves.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                     Gap(8)
                     NumberField("Day of the month it arrives", day, { day = it }, decimal = false)
                     Gap(8)
@@ -126,13 +139,23 @@ fun IncomeScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                     Gap(8)
                     Button(onClick = {
                         scope.launch {
-                            repo.set("salary", parseNumber(salary) ?: 0.0)
                             repo.set("salaryDay", (day.toIntOrNull() ?: 1).coerceIn(1, 31))
                             repo.set("savingsPerMonth", parseNumber(savings) ?: 0.0)
                             repo.set("household", parseNumber(household) ?: 0.0)
-                            repo.ensureSalary()
+                            repo.changeSalary(parseNumber(salary) ?: 0.0, fromYm)
                         }
                     }) { Text("Save") }
+                }
+            }
+            if (prefs.salarySteps.isNotEmpty()) item {
+                SectionCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
+                    Label("Planned salary changes")
+                    for ((ym, v) in prefs.salarySteps.toSortedMap()) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("From " + Ym.toMonth(ym).atDay(1).format(monthYearFmt) + ": " + Money.short(v) + " " + prefs.baseCurrency, Modifier.weight(1f))
+                            TextButton(onClick = { scope.launch { repo.set("salarySteps", MonthValues.format(prefs.salarySteps - ym)) } }) { Text("Remove") }
+                        }
+                    }
                 }
             }
             item {
@@ -214,6 +237,7 @@ fun CategoriesScreen(repo: Repo, nav: Nav) {
         val scope = rememberCoroutineScope()
         var name by remember(c) { mutableStateOf(c.name) }
         var limit by remember(c) { mutableStateOf(numText(c.monthlyLimit)) }
+        var emoji by remember(c) { mutableStateOf(c.emoji) }
         FormDialog(
             if (c.id == 0L) (if (c.parentId != null) "New sub-category" else "New category") else c.name,
             onDismiss = { editing = null },
@@ -221,7 +245,7 @@ fun CategoriesScreen(repo: Repo, nav: Nav) {
             onDelete = if (c.id != 0L) ({ scope.launch { repo.dao.updateCategory(c.copy(archived = true)); repo.changed() }; editing = null }) else null,
             onSave = {
                 scope.launch {
-                    val nc = c.copy(name = name.trim(), monthlyLimit = parseNumber(limit) ?: 0.0)
+                    val nc = c.copy(name = name.trim(), monthlyLimit = parseNumber(limit) ?: 0.0, emoji = emoji.trim())
                     if (c.id == 0L) repo.dao.insertCategory(nc) else repo.dao.updateCategory(nc)
                     repo.changed()
                 }
@@ -229,6 +253,24 @@ fun CategoriesScreen(repo: Repo, nav: Nav) {
             },
         ) {
             TextInput("Name", name, { name = it })
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Initial(emoji.trim().ifEmpty { Emoji.of(name) ?: name })
+                OutlinedTextField(
+                    value = emoji, onValueChange = { emoji = it.take(12) }, label = { Text("Emoji (empty = chosen from the name)") },
+                    singleLine = true, shape = FieldShape, modifier = Modifier.weight(1f),
+                )
+            }
+            Text("Pick one, or type or paste your own.", style = MaterialTheme.typography.bodySmall)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (e in Emoji.choices) {
+                    Box(
+                        Modifier.size(42.dp).clip(RoundedCornerShape(12.dp))
+                            .background(if (e == emoji.trim()) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+                            .clickable { emoji = e },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(e, fontSize = 22.sp) }
+                }
+            }
             if (c.parentId == null && c.kind == TxType.EXPENSE) {
                 NumberField("Monthly limit (optional)", limit, { limit = it })
                 Text("The bar turns amber near the limit and red when you go over.", style = MaterialTheme.typography.bodySmall)
