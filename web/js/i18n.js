@@ -542,6 +542,16 @@ const EXTRA = {
   "now": "دلوقتي",
   "# month": "# شهر",
   "# months": "# شهور",
+  // 1.30 additions
+  "Emoji (empty = chosen from the name)": "الإيموجي (لو فاضي بيتاخد من الاسم)",
+  "Pick one, or type or paste your own.": "اختار واحد، أو اكتب أو الصق إيموجي من عندك.",
+  "No share is paid in your turn month, so you receive the pot minus that share.": "في شهر دورك مفيش قسط، فبتقبض الصافي: القبض ناقص قسط الشهر ده.",
+  "Added by itself every month on its day. Change it here, in one place.": "بيتسجّل لوحده كل شهر في ميعاده. غيّره من هنا، في مكان واحد.",
+  "The new salary counts from": "المرتب الجديد من شهر",
+  "This month or earlier: the salary already recorded is corrected too. A later month: it changes then, and nothing before it moves.": "الشهر ده أو قبله: المرتب المسجّل بيتصلّح كمان. شهر جاي: بيتغيّر من وقتها وما قبلها ما بيتحركش.",
+  "Planned salary changes": "تغييرات المرتب المخطّطة",
+  "Salary and raises: change them in More, Income & salary.": "المرتب والزيادات: غيّرهم من المزيد ثم الدخل والمرتب.",
+  "Not marked": "من غير علامة",
   // Gam'eya card
   "Gam'eya": "جمعية", "Your turn": "دورك", "Days to your turn": "أيام لحد دورك", "You collect": "هتقبض",
   "You collected your turn": "قبضت دورك", "It's your turn! Collect #": "جه دورك! اقبض #",

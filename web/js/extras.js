@@ -181,3 +181,11 @@ export function filterTxns(txns, f, catName) {
   const total = r2(list.filter((t) => t.type === 'EXPENSE').reduce((a, t) => a + t.base, 0));
   return { list, total };
 }
+
+/** How much of the spending was marked "need" and how much "want" (port of core/NeedWant.kt). Only for looking at. */
+export function needWantSplit(items) {
+  const sum = (f) => items.filter(f).reduce((a, [, v]) => a + v, 0);
+  const need = sum(([n]) => n === 'NEED'), want = sum(([n]) => n === 'WANT'), unmarked = sum(([n]) => n !== 'NEED' && n !== 'WANT');
+  const total = need + want + unmarked;
+  return { need, want, unmarked, total, any: need > 0 || want > 0, percent: (part) => (total <= 0 ? 0 : Math.round(part / total * 100)) };
+}

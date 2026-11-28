@@ -126,12 +126,36 @@ export function plan(amount, total, paid, firstDue) {
     },
   };
 }
+/**
+ * A gam'eya: my share, my turn and my payout. In the month I collect I pay no share, so the payout is net:
+ * (months - 1) shares ("pot" is the full pot). The plan skips my turn month everywhere.
+ */
 export function circle(c) {
-  const p = plan(c.share, c.months, c.paid, c.firstDue);
+  const base = plan(c.share, c.months, c.paid, c.firstDue);
+  const skip = c.months > 0 ? Math.min(Math.max(c.myTurn - 1, 0), c.months - 1) : -1;
+  const idx = [];
+  for (let i = c.paid; i < c.months; i++) if (i !== skip) idx.push(i);
+  const p = {
+    ...base,
+    done: idx.length === 0,
+    remainingCount: idx.length,
+    remainingAmount: idx.length * c.share,
+    nextDue: idx.length ? base.dueOf(idx[0]) : null,
+    progress: c.months <= 0 ? 0 : (c.months - idx.length) / c.months,
+    unpaidDueIn(from, toExcl) {
+      return idx.map((i) => base.dueOf(i)).filter((d) => d >= from && d < toExcl);
+    },
+  };
   return {
-    plan: p, payout: c.share * c.months,
-    payoutDate: p.dueOf(Math.min(Math.max(c.myTurn - 1, 0), Math.max(c.months - 1, 0))),
+    plan: p, skip,
+    pot: c.share * c.months,
+    payout: c.share * Math.max(c.months - 1, 0),
+    payoutDate: base.dueOf(Math.min(Math.max(c.myTurn - 1, 0), Math.max(c.months - 1, 0))),
     currentMonth: Math.min(c.paid + 1, c.months),
+    /** Month number (1-based) of the share due on [d]. */
+    dueMonthNumber(d) { for (let i = 0; i < c.months; i++) if (base.dueOf(i) === d) return i + 1; return c.paid + 1; },
+    /** The paid count moved past my turn month when it is the next one: that share is never paid. */
+    skipTurn() { return c.months > 0 && c.paid === skip ? c.paid + 1 : c.paid; },
   };
 }
 
@@ -522,6 +546,8 @@ export function normalizeName(s) {
   return String(s ?? '').toLowerCase().replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').replace(/[ً-ٟـ]/g, '');
 }
 /** { letter, color, emoji }: letter is null unless the name is a known service. */
+/** Ready emoji for the category picker (same row as the Android app). */
+export const EMOJI_CHOICES = ['🍽️', '🛒', '🍔', '☕', '🛵', '🚗', '⛽', '🚌', '🏠', '🔑', '💡', '💧', '🌐', '📱', '🎬', '🏋️', '🔁', '🧾', '❤️', '💊', '🩺', '👕', '👟', '💻', '🛋️', '🛍️', '👨‍👩‍👧', '🧸', '📚', '🎓', '✈️', '🏖️', '🎮', '🎡', '🎉', '💇', '🎁', '🤲', '🕌', '📆', '🤝', '💸', '💵', '💼', '🐶', '🐱', '🌿', '🧹', '🔧', '📦', '⭐', '🎯', '🐷', '🪙', '🚬', '🍕', '🥦', '🍼', '💍', '🏥'];
 export function badgeFor(name, kind) {
   const text = normalizeName(name);
   const tokens = text.split(/[^\p{L}\p{N}+]+/u).filter(Boolean);

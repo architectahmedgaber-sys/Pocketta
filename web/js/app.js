@@ -65,7 +65,18 @@ const label = (t) => `<div class="label">${esc(t)}</div>`;
 const pill = (t, tone = '') => `<span class="pill ${tone}">${esc(t)}</span>`;
 const progress = (f, tone = '') => `<div class="bar"><i class="${tone}" style="width:${Math.max(0, Math.min(1, f)) * 100}%"></i></div>`;
 const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; };
-const initial = (s) => `<span class="avatar" style="--h:${hue(s)}">${esc(String(s || '?').trim().charAt(0).toUpperCase() || '?')}</span>`;
+/** First character of a name, whole (never half an emoji); an emoji at the start of a short name is shown as it is. */
+function avatarText(s) {
+  const t = String(s || '?').trim();
+  if (!t) return '?';
+  const first = Array.from(t)[0];
+  if (/[\p{L}\p{N}]/u.test(first) || first.charCodeAt(0) < 0x80) return first.toUpperCase();
+  const token = t.split(' ')[0];
+  return token.length <= 12 ? token : first;
+}
+const initial = (s) => `<span class="avatar" style="--h:${hue(s)}">${esc(avatarText(s))}</span>`;
+/** The icon the user chose for a category, if any. */
+const catEmoji = (c) => (c && c.emoji ? c.emoji : '');
 function row(title, sub, { icon: ic, act, data = '', trailing = '' } = {}) {
   return `<div class="row ${act ? 'tap' : ''}" ${act ? `data-act="${act}" ${data}` : ''}>
     ${ic != null ? initial(ic) : ''}
@@ -758,6 +769,7 @@ function spend() {
     ${saved > 0 ? card(label('Put in piggy bank') + `<div class="big piggy-t">🐷 ${money(saved)}</div><div class="small">Counted against what is left, but not as everyday spending.</div>`) : ''}`;
   if (perList.length) {
     html += donutCard(perList.map(([k, v]) => [nameOf(k), v, limitOf(k)]), spent);
+    html += needWantCard(X.needWantSplit(exp.map((t) => [t.need || '', R.base(t)])));
     const sums = {};
     for (const t of exp) sums[t.epochDay] = (sums[t.epochDay] || 0) + R.base(t);
     const vals = []; for (let d = cycle.start; d < cycle.nextStart; d++) vals.push(sums[d] || 0);
@@ -822,6 +834,14 @@ function donutCard(items, total) {
   const legend = shown.map(([name, v, limit], i) => `<div class="lg"><div class="row-flex"><i class="dot-c" style="background:${CHART_COLORS[i % CHART_COLORS.length]}"></i><span class="grow ellipsis">${esc(name)}</span><b>${Math.floor(v / total * 100)}%</b></div>
     ${limit > 0 ? `${progress(v / limit, C.level(v, limit) === 'ok' ? '' : C.level(v, limit))}<div class="small tiny">${money(v)} / ${money(limit)}</div>` : ''}</div>`).join('');
   return card(`${label('Where it went')}<div class="row-flex gap16"><div class="donut"><svg viewBox="0 0 150 150" width="150" height="150">${arcs}</svg><span>Spent</span></div><div class="grow legend-col">${legend}</div></div>`);
+}
+
+/** Spending marked need or want in the month; hidden when nothing was marked. Only for looking at. */
+function needWantCard(sp) {
+  if (!sp.any) return '';
+  const bar = [[sp.need, 'var(--good, #2e7d4f)'], [sp.want, 'var(--warn, #9a5b00)'], [sp.unmarked, 'var(--outline, #8a948e)']].filter(([v]) => v > 0).map(([v, c]) => `<i style="flex:${v};background:${c}"></i>`).join('');
+  const line = (name, v, c) => (v > 0 ? `<div class="row-flex lg"><i class="dot-c" style="background:${c}"></i><span class="grow">${name}</span><span>${money(v)}</span><b>${sp.percent(v)}%</b></div>` : '');
+  return card(label('Need or want?') + `<div class="seg3">${bar}</div>` + line('Need', sp.need, 'var(--good, #2e7d4f)') + line('Want', sp.want, 'var(--warn, #9a5b00)') + line('Not marked', sp.unmarked, 'var(--outline, #8a948e)'));
 }
 
 /** One bar per day of the month: tall bars are the expensive days. */
@@ -1213,8 +1233,8 @@ function addRefresh() {
     const cats = R.categories().filter((x) => x.kind === kind && x.name !== 'Piggy bank' && x.name !== 'From piggy bank').sort((a, b) => a.sort - b.sort);
     const parents = cats.filter((x) => x.parentId == null);
     const subs = cats.filter((x) => x.parentId != null && x.parentId === st.parentId);
-    $('#cats').innerHTML = label('Category') + chips('parent', parents.map((x) => [x.id, x.name]), st.parentId) +
-      (subs.length ? chips('sub', subs.map((x) => [x.id, x.name]), st.categoryId, 'subs') : '');
+    $('#cats').innerHTML = label('Category') + chips('parent', parents.map((x) => [x.id, (catEmoji(x) ? catEmoji(x) + ' ' : '') + x.name]), st.parentId) +
+      (subs.length ? chips('sub', subs.map((x) => [x.id, (catEmoji(x) ? catEmoji(x) + ' ' : '') + x.name]), st.categoryId, 'subs') : '');
   } else $('#cats').innerHTML = '';
   const catName = R.byId(R.data.categories, st.categoryId)?.name ?? '';
   const isBorrowed = st.type === 'INCOME' && catName.toLowerCase() === 'borrowed' && !c.id;
@@ -1432,8 +1452,9 @@ function commitItems(off = 0) {
       push({ kind, refId: i.id, name: i.name, sub: `${i.paid + idx + 1} of ${i.total}`, amount: i.amount, date: d, payable: idx === 0 && off === 0 }));
   }
   for (const c of off < 0 ? [] : R.data.circles) {
-    C.circle(c).plan.unpaidDueIn(lo, cycle.nextStart).forEach((d, idx) =>
-      push({ kind: 'CIRCLE', refId: c.id, name: c.name, sub: `Gam'eya · ${c.paid + idx + 1} of ${c.months}`, amount: c.share, date: d, payable: idx === 0 && off === 0 }));
+    const cir = C.circle(c);
+    cir.plan.unpaidDueIn(lo, cycle.nextStart).forEach((d, idx) =>
+      push({ kind: 'CIRCLE', refId: c.id, name: c.name, sub: `Gam'eya · ${cir.dueMonthNumber(d)} of ${c.months}`, amount: c.share, date: d, payable: idx === 0 && off === 0 }));
   }
   for (const l of off < 0 ? [] : R.data.loans) {
     if (l.closed) continue;
@@ -1464,9 +1485,9 @@ function commitItems(off = 0) {
   }
   const got = inCycle.find((t) => t.source === 'SALARY');
   if (got) push({ kind: 'INCOME', refId: 0, name: 'Salary', sub: 'Received', amount: got.amount * (got.rate || 1), date: got.epochDay, paid: true, incoming: true });
-  else if (s.salary > 0 && off >= 0) {
+  else if (off >= 0) {
     const d = R.salaryDateIn(cycle, s.salaryDay);
-    if (d != null) push({ kind: 'INCOME', refId: 0, name: 'Salary', sub: 'Expected', amount: s.salary, date: d, incoming: true });
+    if (d != null && R.salaryFor(d) > 0) push({ kind: 'INCOME', refId: 0, name: 'Salary', sub: 'Expected', amount: R.salaryFor(d), date: d, incoming: true });
   }
   return { out, cycle, today };
 }
@@ -1830,10 +1851,10 @@ function circlesTab() {
     }).join('');
     const payoutPast = cc.payoutDate <= today;
     return card(`<div class="row-flex"><b class="grow mid">${esc(c.name)}</b>${c.paid >= c.months ? pill('finished', 'good') : pill(`Month ${cc.currentMonth} of ${c.months}`)}</div>
-      <div class="small">${C.fmt(c.share)} a month · pot ${C.fmt(cc.payout)} ${base()}</div>
+      <div class="small">${C.fmt(c.share)} a month · pot ${C.fmt(cc.pot)} ${base()}</div>
       <div class="turns">${turns}</div>
       <div>${c.payoutReceived ? `You collected ${C.fmt(cc.payout)} (month ${c.myTurn}).` : `Your turn: month ${c.myTurn} · ${C.fmtMonthYear(cc.payoutDate)} · +${C.fmt(cc.payout)}`}</div>
-      ${c.payoutReceived && c.paid < c.months ? `<div class="small">Still to pay after collecting: ${C.fmt((c.months - c.paid) * c.share)}</div>` : ''}
+      ${c.payoutReceived && cc.plan.remainingCount > 0 ? `<div class="small">Still to pay after collecting: ${C.fmt(cc.plan.remainingCount * c.share)}</div>` : ''}
       <div class="btns">${cc.plan.nextDue != null ? `<button class="btn outline" data-act="pay-circle" data-id="${c.id}">Pay share · ${C.fmtDay(cc.plan.nextDue)}</button>` : ''}
       ${!c.payoutReceived && payoutPast ? `<button class="btn outline" data-act="payout" data-id="${c.id}">Got payout</button>` : ''}</div>`, 'tap', `data-act="edit-circle" data-id="${c.id}"`);
   }).join('');
@@ -1846,7 +1867,7 @@ function circleEditor(c) {
   const body = field('name', 'Name (office, family...)', c.name) + numField('share', 'My share per month', c.share) +
     `<div class="two">${numField('months', 'Months / members', c.months, { int: true })}${numField('turn', 'My turn', c.myTurn, { int: true })}</div>` +
     dateField('first', 'First payment date', c.firstDue) + numField('paid', 'Shares already paid', c.paid, { int: true, keepZero: true }) +
-    check('received', 'I already collected my payout', c.payoutReceived) + `<div class="small" id="sum"></div>` +
+    check('received', 'I already collected my payout', c.payoutReceived) + `<div class="small" id="sum"></div><div class="small">No share is paid in your turn month, so you receive the pot minus that share.</div>` +
     numField('remind', 'Remind me days before', c.remindDays, { int: true, keepZero: true });
   const { el } = sheet({
     title: isNew ? "New gam'eya" : c.name, body,
@@ -1867,7 +1888,7 @@ function circleEditor(c) {
   const upd = () => {
     const s = num(el, 'share'), m = parseInt(val(el, 'months')), t = parseInt(val(el, 'turn')), f = C.fromIso(val(el, 'first'));
     $('#sum', el).textContent = s > 0 && m > 0 && t >= 1 && t <= m && f != null
-      ? `You collect ${C.fmt(s * m)} in ${C.fmtMonthYear(C.circle({ share: s, months: m, myTurn: t, paid: 0, firstDue: f }).payoutDate)}` : '';
+      ? `You collect ${C.fmt(C.circle({ share: s, months: m, myTurn: t, paid: 0, firstDue: f }).payout)} in ${C.fmtMonthYear(C.circle({ share: s, months: m, myTurn: t, paid: 0, firstDue: f }).payoutDate)}` : '';
   };
   el.addEventListener('input', upd);
   upd();
@@ -2015,7 +2036,7 @@ function monthCard(m, nowYm) {
     detail = `<div class="mpd">` + rows.filter((r) => r[1] !== 0).map(([l, v, plus]) =>
       `<div class="row-flex"><div class="grow">${esc(l)}</div><span class="${plus ? 'good-t' : ''}">${plus ? '+' : '−'} ${money(v)} ${esc(base())}</span></div>`).join('') +
       (m.lines?.length ? `<div class="small">${m.lines.map((x) => `${esc(x.name)} ${money(x.amount)}`).join(' · ')}</div>` : '') +
-      (!m.actual ? `<div class="btns"><button class="btn tonal" data-act="mp-living" data-ym="${m.ym}">Change living cost</button><button class="btn tonal" data-act="mp-raise" data-ym="${m.ym}">Salary from here</button></div>` : '') + `</div>`;
+      (!m.actual ? `<div class="btns"><button class="btn tonal" data-act="mp-living" data-ym="${m.ym}">Change living cost</button></div>` : '') + `</div>`;
   }
   return card(`<div class="row-flex"><div class="grow"><div class="mid">${esc(P.ymLabel(m.ym))}</div>
     <div class="small">${esc(kind)} · In ${money(P.incomeOf(m))} · Out ${money(P.committedOf(m) + m.living)}</div></div>
@@ -2024,11 +2045,10 @@ function monthCard(m, nowYm) {
 }
 function monthPlanPage() {
   const s = R.S(), months = R.monthPlan(3, 24), nowYm = P.ymOf(C.todayEpoch());
-  const steps = Object.entries(s.salarySteps || {}).map(([k, v]) => [+k, v]).sort((a, b) => a[0] - b[0]);
   const head = card(label('Living cost in a normal month') + `<div class="small">Food, transport, everyday things. Used for every coming month.</div>` +
     numField('living', 'Living cost', s.livingBase || null, { suffix: base() }) +
-    `<div class="btns"><button class="btn filled" data-act="mp-save">Save</button><button class="btn tonal" data-act="mp-raise" data-ym="${nowYm}">Salary raise</button></div>` +
-    steps.map(([k, v]) => `<div class="row-flex"><div class="grow small">From ${esc(P.ymLabel(k))}: ${money(v)} ${esc(base())}</div><button class="btn text" data-act="mp-raise" data-ym="${k}">Edit</button></div>`).join(''));
+    `<div class="btns"><button class="btn filled" data-act="mp-save">Save</button></div>` +
+    `<div class="small">Salary and raises: change them in More, Income & salary.</div>`);
   return topbar('Month plan') + `<main class="page" id="monthplan">${head}${months.map((m) => monthCard(m, nowYm)).join('')}</main>`;
 }
 function livingSheet(ym) {
@@ -2040,23 +2060,6 @@ function livingSheet(ym) {
     onSave: (root) => { const v = num(root, 'living'); if (!(v >= 0)) return 'Type the amount'; R.setSetting('livingOverrides', { ...(s.livingOverrides || {}), [ym]: v }); },
   });
 }
-function raiseSheet(ym0) {
-  const s = R.S(), steps = s.salarySteps || {}, has = steps[ym0] != null;
-  sheet({
-    title: 'Salary from a month',
-    body: `<div class="small">From this month on, the salary is this amount, until the next raise.</div>` + dateField('month', 'Month', P.ymStart(ym0)) +
-      numField('salary', 'Salary', has ? steps[ym0] : (P.stepAt(steps, ym0) ?? (s.salary || null)), { suffix: base() }),
-    onDelete: has ? () => { const o = { ...steps }; delete o[ym0]; R.setSetting('salarySteps', o); } : null,
-    onSave: (root) => {
-      const d = C.fromIso(val(root, 'month')), v = num(root, 'salary');
-      if (d == null) return 'Pick a month';
-      if (!(v > 0)) return 'Type the salary';
-      const o = { ...steps }; delete o[ym0]; o[P.ymOf(d)] = v;
-      R.setSetting('salarySteps', o);
-    },
-  });
-}
-
 // ---------- Miqrish (the money assistant) ----------
 
 const QUICK_REPLIES = ['How much did I spend today?', 'What is coming up?', 'How much is left this month?', 'Can I afford a phone for 8000?', 'Undo the last thing I saved'];
@@ -2350,13 +2353,19 @@ function income() {
   const s = R.S();
   const cycle = C.cycleFor(C.todayEpoch(), s.cycleStart);
   const incomes = R.data.txns.filter((t) => t.type === 'INCOME' && cycle.contains(t.epochDay)).sort((a, b) => b.epochDay - a.epochDay);
+  const curYm = R.salaryYm();
+  const steps = Object.entries(s.salarySteps || {}).map(([k, v]) => [+k, v]).sort((a, b) => a[0] - b[0]);
   return topbar('Income & salary') + `<main class="page" id="income">` +
-    card(label('Monthly salary') + `<div class="small">Added by itself every month on its day. If one month is different, edit it in Spend.</div>` +
-      numField('salary', 'Salary', s.salary, { suffix: base() }) + numField('salaryDay', 'Day of the month it arrives', s.salaryDay, { int: true }) +
+    card(label('Monthly salary') + `<div class="small">Added by itself every month on its day. Change it here, in one place.</div>` +
+      numField('salary', 'Salary', P.stepAt(s.salarySteps, curYm) ?? s.salary, { suffix: base() }) +
+      dateField('salaryFrom', 'The new salary counts from', P.ymStart(curYm)) +
+      `<div class="small">This month or earlier: the salary already recorded is corrected too. A later month: it changes then, and nothing before it moves.</div>` +
+      numField('salaryDay', 'Day of the month it arrives', s.salaryDay, { int: true }) +
       numField('savings', 'Set aside for savings each month (optional)', s.savingsPerMonth, { suffix: base() }) +
       numField('household', 'Household shopping each month (optional)', s.household, { suffix: base() }) +
       `<div class="small">Kept apart from your flexible money. Groceries you add use this amount first.</div>` +
       `<button class="btn filled" data-act="save-income">Save</button>`) +
+    (steps.length ? card(label('Planned salary changes') + steps.map(([k, v]) => `<div class="row-flex"><div class="grow small">From ${esc(P.ymLabel(k))}: ${money(v)} ${esc(base())}</div><button class="btn text" data-act="rm-step" data-ym="${k}">Remove</button></div>`).join('')) : '') +
     `<div class="row-flex pad"><div class="label grow">Income this month · ${money(incomes.reduce((a, t) => a + R.base(t), 0))}</div><button class="btn outline" data-act="open" data-r="add" data-type="INCOME">Add income</button></div>` +
     (incomes.length ? incomes.map(txnRow).join('') : `<p class="empty">Nothing yet this month.</p>`) +
     `<p class="small pad">Other income: gam'eya payout, borrowed money (also saved as a debt), side work, gifts. Pick the category when you add it.</p></main>`;
@@ -2368,7 +2377,7 @@ function categories() {
   return topbar('Categories', `<button class="icon-btn" data-act="edit-cat" data-id="0" aria-label="Add category">${icon('add')}</button>`) + `<main class="page">` +
     `<div class="pad">${chips('catkind', [['EXPENSE', 'Spending'], ['INCOME', 'Income']], ui.catKind, 'seg')}</div>` +
     parents.map((p) => row(p.name, p.monthlyLimit > 0 ? `Limit ${C.fmt(p.monthlyLimit)} a month` : '', {
-      icon: p.name, act: 'edit-cat', data: `data-id="${p.id}"`,
+      icon: p.emoji || p.name, act: 'edit-cat', data: `data-id="${p.id}"`,
       trailing: ui.catKind === 'EXPENSE' ? `<button class="btn text" data-act="add-sub" data-id="${p.id}">+ Sub</button>` : '',
     }) + list.filter((c) => c.parentId === p.id).map((c) => `<div class="indent">${row(c.name, '', { act: 'edit-cat', data: `data-id="${c.id}"` })}</div>`).join('')).join('') + `</main>`;
 }
@@ -2377,6 +2386,9 @@ function catEditor(c, parentId = null) {
   const isNew = !c;
   c = c || { id: 0, name: '', parentId, kind: ui.catKind, monthlyLimit: 0, sort: R.data.categories.length, archived: false };
   const body = field('name', 'Name', c.name) +
+    field('emoji', 'Emoji (empty = chosen from the name)', c.emoji || '') +
+    `<div class="small">Pick one, or type or paste your own.</div>` +
+    `<div class="emoji-row">${C.EMOJI_CHOICES.map((e) => `<button type="button" class="emoji-pick ${e === c.emoji ? 'on' : ''}" data-act="pick-emoji" data-e="${e}">${e}</button>`).join('')}</div>` +
     (c.parentId == null && c.kind === 'EXPENSE' ? numField('limit', 'Monthly limit (optional)', c.monthlyLimit) + `<div class="small">The bar turns amber near the limit and red when you go over.</div>` : '') +
     (isNew ? '' : `<div class="small">Deleting hides it. Past records keep it.</div>`);
   sheet({
@@ -2385,7 +2397,7 @@ function catEditor(c, parentId = null) {
     onSave: (root) => {
       const name = val(root, 'name').trim();
       if (!name) return 'Give it a name';
-      const nc = { ...c, name, monthlyLimit: num(root, 'limit') || 0 };
+      const nc = { ...c, name, monthlyLimit: num(root, 'limit') || 0, emoji: val(root, 'emoji').trim().slice(0, 12) };
       if (isNew) R.data.categories.push({ ...nc, id: R.nextId() }); else Object.assign(R.byId(R.data.categories, c.id), nc);
       R.changed();
     },
@@ -2717,7 +2729,6 @@ const actions = {
   'mp-open': (el) => { const ym = +el.dataset.ym; ui.mp.open = ui.mp.open === ym ? null : ym; render(); },
   'mp-save': () => { const v = C.parseNumber($('#monthplan [name="living"]').value); R.setSetting('livingBase', v > 0 ? v : 0); toast('Saved'); },
   'mp-living': (el) => livingSheet(+el.dataset.ym),
-  'mp-raise': (el) => raiseSheet(+el.dataset.ym),
   'ai-toggle': () => { ui.chat.settings = !(ui.chat.settings ?? !AI.hasKey()); ui.chat.replacing = false; ui.chat.msg = ''; render(); },
   'ai-save': async () => {
     const root = $('#aiset'), key = val(root, 'key').trim(), ch = ui.chat;
@@ -2973,14 +2984,15 @@ const actions = {
   'open-loan': (el) => { const l = R.byId(R.data.loans, +el.dataset.id); if (l) loanDialog(l); },
   'save-income': () => {
     const root = $('#income');
-    R.S().salary = num(root, 'salary') || 0;
     R.S().salaryDay = Math.min(Math.max(parseInt(val(root, 'salaryDay')) || 1, 1), 31);
     R.S().savingsPerMonth = num(root, 'savings') || 0;
     R.S().household = num(root, 'household') || 0;
-    R.changed();
-    R.ensureSalary();
+    const from = C.fromIso(val(root, 'salaryFrom'));
+    R.changeSalary(num(root, 'salary') || 0, from != null ? P.ymOf(from) : R.salaryYm());
     toast('Saved');
   },
+  'pick-emoji': (el) => { const inp = el.closest('.sheet, .scrim, form, body').querySelector('[name="emoji"]'); if (inp) { inp.value = el.dataset.e; el.parentElement.querySelectorAll('.emoji-pick').forEach((b) => b.classList.toggle('on', b === el)); } },
+  'rm-step': (el) => { const o = { ...(R.S().salarySteps || {}) }; delete o[+el.dataset.ym]; R.setSetting('salarySteps', o); },
   'edit-cat': (el) => catEditor(R.byId(R.data.categories, +el.dataset.id)),
   'add-sub': (el) => catEditor(null, +el.dataset.id),
   'pick-country': (el) => {

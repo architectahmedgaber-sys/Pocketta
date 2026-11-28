@@ -265,7 +265,7 @@ export function deleteTxn(t) {
   if (t.source === 'INSTALLMENT') { const i = byId(data.installments, t.sourceId); if (i) i.paid = Math.max(i.paid - 1, 0); }
   if (t.source === 'CIRCLE') {
     const c = byId(data.circles, t.sourceId);
-    if (c) { if (t.type === 'INCOME') c.payoutReceived = false; else c.paid = Math.max(c.paid - 1, 0); }
+    if (c) { if (t.type === 'INCOME') c.payoutReceived = false; else { c.paid = Math.max(c.paid - 1, 0); if (c.paid > 0 && c.paid === C.circle(c).skip) c.paid--; } }
   }
   if (t.source === 'LOAN') {
     const l = byId(data.loans, t.sourceId);
@@ -344,7 +344,7 @@ export function restoreTxn(t) {
   if (t.source === 'PIGGY') piggyApply(t.sourceId, base(t));
   if (t.source === 'PIGGYOUT') piggyApply(t.sourceId, -base(t));
   if (t.source === 'INSTALLMENT') { const i = byId(data.installments, t.sourceId); if (i) i.paid += 1; }
-  if (t.source === 'CIRCLE') { const c = byId(data.circles, t.sourceId); if (c) { if (t.type === 'INCOME') c.payoutReceived = true; else c.paid += 1; } }
+  if (t.source === 'CIRCLE') { const c = byId(data.circles, t.sourceId); if (c) { if (t.type === 'INCOME') c.payoutReceived = true; else { c.paid += 1; skipTurn(c); } } }
   if (t.source === 'LOAN') {
     const l = byId(data.loans, t.sourceId);
     if (l) {
@@ -547,7 +547,16 @@ export function payInstallment(it, dayArg = null) {
 
 // ---------- Circles ----------
 
+/** Moves a circle's paid count past my turn month (that share is never paid). */
+const skipTurn = (c) => { c.paid = C.circle(c).skipTurn(); };
+/** Old gam'eyas: normalised once at start. */
+export function skipCircleTurns() {
+  let any = false;
+  for (const c of data.circles) { const n = C.circle(c).skipTurn(); if (n !== c.paid) { c.paid = n; any = true; } }
+  if (any) changed();
+}
 export function saveCircle(c) {
+  c = { ...c }; skipTurn(c);
   if (!c.id) data.circles.push({ ...c, id: nextId() });
   else { const i = data.circles.findIndex((x) => x.id === c.id); data.circles[i] = c; }
   changed();
@@ -555,7 +564,9 @@ export function saveCircle(c) {
 export function deleteCircle(c) { data.circles = data.circles.filter((x) => x.id !== c.id); changed(); }
 export function payCircle(c, dayArg = null) {
   const x = byId(data.circles, c.id);
-  if (!x || x.paid >= x.months) return;
+  if (!x) return;
+  skipTurn(x);
+  if (x.paid >= x.months) { changed(); return; }
   const due = C.circle(x).plan.dueOf(x.paid), today = C.todayEpoch();
   const day = dayArg ?? (due < today ? due : today);
   data.txns.push(txn({
@@ -563,6 +574,7 @@ export function payCircle(c, dayArg = null) {
     note: `${x.name} share`, epochDay: day, source: 'CIRCLE', sourceId: x.id,
   }));
   x.paid++;
+  skipTurn(x);
   changed();
 }
 export function receivePayout(c, dayArg = null) {
@@ -571,7 +583,7 @@ export function receivePayout(c, dayArg = null) {
   const pd = C.circle(x).payoutDate, today = C.todayEpoch();
   const day = dayArg ?? (pd < today ? pd : today);
   data.txns.push(txn({
-    type: 'INCOME', amount: x.share * x.months, walletId: x.walletId || defaultWallet(), categoryId: categoryNamed("Gam'eya payout", 'INCOME'),
+    type: 'INCOME', amount: C.circle(x).payout, walletId: x.walletId || defaultWallet(), categoryId: categoryNamed("Gam'eya payout", 'INCOME'),
     note: `${x.name} payout`, epochDay: day, source: 'CIRCLE', sourceId: x.id,
   }));
   x.payoutReceived = true;
@@ -711,16 +723,45 @@ export function salaryDateIn(cycle, day) {
   const next = m === 12 ? [y + 1, 1] : [y, m + 1];
   return [C.startIn(y, m, day), C.startIn(next[0], next[1], day)].find((d) => cycle.contains(d)) ?? null;
 }
+/** The salary for the month of [d]: the latest planned change at or before it, else the normal salary. */
+export const salaryFor = (d) => P.stepAt(S().salarySteps, P.ymOf(d)) ?? S().salary;
+/** The month (as a P.ymOf number) the current salary belongs to. */
+export function salaryYm(today = C.todayEpoch()) {
+  const s = S();
+  return P.ymOf(salaryDateIn(C.cycleFor(today, s.cycleStart), s.salaryDay) ?? today);
+}
+/**
+ * The one place the salary changes. From this month (or earlier): the normal salary becomes [amount] and the salary already
+ * recorded this month is corrected, so it is not counted twice. From a later month: it changes then and nothing else moves.
+ */
+export function changeSalary(amount, fromYm) {
+  const s = S(), cur = salaryYm();
+  if (fromYm <= cur) {
+    s.salary = amount;
+    const kept = {};
+    for (const [k, v] of Object.entries(s.salarySteps || {})) if (+k > cur) kept[k] = v;
+    s.salarySteps = kept;
+    const cycle = C.cycleFor(C.todayEpoch(), s.cycleStart);
+    const t = data.txns.find((x) => x.source === 'SALARY' && cycle.contains(x.epochDay));
+    if (t && Math.abs(t.amount - amount) > 0.004) t.amount = amount;
+  } else {
+    s.salarySteps = { ...(s.salarySteps || {}), [fromYm]: amount };
+  }
+  changed();
+  ensureSalary();
+}
 /** Records this month's salary on its day, once per cycle. */
 export function ensureSalary(today = C.todayEpoch()) {
+  skipCircleTurns();
   const s = S();
-  if (!(s.salary > 0)) return;
   const cycle = C.cycleFor(today, s.cycleStart);
   const d = salaryDateIn(cycle, s.salaryDay);
   if (d == null || today < d) return;
+  const salary = salaryFor(d);
+  if (!(salary > 0)) return;
   if (data.txns.some((t) => t.source === 'SALARY' && cycle.contains(t.epochDay))) return;
   const w = defaultWallet();
-  data.txns.push(txn({ type: 'INCOME', amount: s.salary, walletId: w, categoryId: categoryNamed('Salary', 'INCOME'), note: 'Salary', epochDay: d, source: 'SALARY' }));
+  data.txns.push(txn({ type: 'INCOME', amount: salary, walletId: w, categoryId: categoryNamed('Salary', 'INCOME'), note: 'Salary', epochDay: d, source: 'SALARY' }));
   changed();
 }
 
@@ -742,7 +783,7 @@ export function upcoming(to) {
   }
   for (const c of data.circles) {
     C.circle(c).plan.unpaidDueIn(-1e9, to).forEach((d, k) => {
-      out.push({ kind: 'CIRCLE', id: c.id, title: `${c.name} share`, sub: `Month ${c.paid + k + 1} of ${c.months}`, amount: c.share, due: d, remind: c.remindDays });
+      out.push({ kind: 'CIRCLE', id: c.id, title: `${c.name} share`, sub: `Month ${C.circle(c).dueMonthNumber(d)} of ${c.months}`, amount: c.share, due: d, remind: c.remindDays });
     });
   }
   for (const l of data.loans) {
@@ -781,7 +822,8 @@ export function home(today = C.todayEpoch()) {
   const spentToday = sum(spending.filter((t) => t.epochDay === today));
   const everyday = sum(spending.filter((t) => !t.source));
   const salaryPosted = txns.some((t) => t.source === 'SALARY');
-  const salaryExpected = s.salary > 0 && !salaryPosted && salaryDateIn(cycle, s.salaryDay) != null ? s.salary : 0;
+  const sdate = salaryDateIn(cycle, s.salaryDay);
+  const salaryExpected = sdate != null && !salaryPosted && salaryFor(sdate) > 0 ? salaryFor(sdate) : 0;
   const all = upcoming(cycle.nextStart + 35);
   const commitments = all.filter((u) => !u.incoming && !u.spread && u.due < cycle.nextStart).reduce((a, u) => a + u.amount, 0);
   const aside = setAside();
@@ -894,7 +936,8 @@ export function wealth() {
   const total = cash + piggyHeld + gold;
   const usd = s.rates.USD || s.onlineRates.USD;
   const cycle = C.cycleFor(today, s.cycleStart);
-  const salaryComing = s.salary > 0 && !data.txns.some((t) => t.source === 'SALARY' && cycle.contains(t.epochDay)) && salaryDateIn(cycle, s.salaryDay) != null ? s.salary : 0;
+  const sd = salaryDateIn(cycle, s.salaryDay);
+  const salaryComing = sd != null && !data.txns.some((t) => t.source === 'SALARY' && cycle.contains(t.epochDay)) && salaryFor(sd) > 0 ? salaryFor(sd) : 0;
   return { cash, piggyHeld, gold, total, salaryComing, dollars: usd > 0 ? total / usd : null, goldGrams: s.gold && s.gold['21'] > 0 ? total / s.gold['21'] : null, history: wealthHistory(today) };
 }
 /** The chart is worked out from the account (not from saved snapshots), so a balance you fix by hand moves the whole line and nothing jumps. */
