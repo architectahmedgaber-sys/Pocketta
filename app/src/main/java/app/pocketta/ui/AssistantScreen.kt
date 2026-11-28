@@ -1,6 +1,7 @@
 package app.pocketta.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,19 +13,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,41 +40,102 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import app.pocketta.ai.AiConfig
-import app.pocketta.ai.AiError
-import app.pocketta.ai.AiProvider
+import app.pocketta.ai.AiMsg
 import app.pocketta.ai.AiSession
+import app.pocketta.ai.QUICK_AI_OFFLINE
+import app.pocketta.ai.QuickAiHttpError
+import app.pocketta.ai.QuickAiSink
+import app.pocketta.ai.QuickAiStore
+import app.pocketta.ai.Review
+import app.pocketta.ai.WrongModelException
+import app.pocketta.core.QuickAi
+import app.pocketta.data.Category
 import app.pocketta.data.Prefs
 import app.pocketta.data.Repo
+import app.pocketta.i18n.Tr
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 private class Bubble(val role: String, val text: String)
 
-/** Miqrish: a chat with the user's own AI key. It reads and changes Pocketta through tools, always asking before saving. */
+/** The cards of one set of money events, waiting for the user. [done] gets the cards as edited, or null when the user cancels. */
+private class ReviewUi(val drafts: List<Draft>, val warnings: List<String?>, val done: CompletableDeferred<List<QuickAi.Proposal>?>)
+
+/** A plain microphone, drawn from the standard Material shape. */
+private val MicIcon: ImageVector = ImageVector.Builder("mic", 24.dp, 24.dp, 24f, 24f).addPath(
+    pathData = PathParser().parsePathString(
+        "M12,14c1.66,0 2.99,-1.34 2.99,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11L5,11c0,3.41 2.72,6.23 6,6.72L11,21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z"
+    ).toNodes(),
+    fill = SolidColor(Color.Black),
+).build()
+
+private val quickReplies = listOf(
+    "How much did I spend today?", "What is coming up?", "How much is left this month?", "Can I afford a phone for 8000?", "Undo the last thing I saved",
+)
+
+private fun bubblesOf(history: List<AiMsg>): List<Bubble> = history.mapNotNull {
+    when (it) {
+        is AiMsg.User -> Bubble("me", it.text)
+        is AiMsg.Assistant -> if (it.text.isNotBlank()) Bubble("ai", it.text) else null
+        is AiMsg.Results -> null
+    }
+}
+
+private fun usd(v: Double) = if (v < 0.01) String.format("%.5f", v) else String.format("%.3f", v)
+
+/** This month's estimated cost, counted from the token numbers in each answer (cached tokens at their lower prices). */
+private fun costLine(store: QuickAiStore): String =
+    "هذا الشهر: حوالي $" + usd(store.monthCostUsd()) + " (" + store.monthRequests() + " طلب). تقدير على سعر $" +
+        QuickAi.INPUT_USD_PER_MILLION + " لكل مليون توكن دخل و $" + QuickAi.OUTPUT_USD_PER_MILLION + " لكل مليون توكن خرج."
+
+/** Miqrish: one assistant, one key, one box. Type or speak anything: it records (with cards you confirm), answers, changes, and asks when it is not sure. */
 @Composable
 fun AssistantScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modifier) {
     val ctx = LocalContext.current
+    val store = remember { QuickAiStore(ctx).also { it.importLegacy(ctx) } }
     val cfg = remember { AiConfig(ctx) }
+    val sink = remember { QuickAiSink(repo) }
     val scope = rememberCoroutineScope()
-    val bubbles = remember { mutableStateListOf<Bubble>() }
+    val bubbles = remember { mutableStateListOf<Bubble>().also { it.addAll(bubblesOf(cfg.chat())) } }
+    var reviewUi by remember { mutableStateOf<ReviewUi?>(null) }
     var pending by remember { mutableStateOf<Pair<String, CompletableDeferred<Boolean>>?>(null) }
     var busy by remember { mutableStateOf(false) }
-    var settings by remember { mutableStateOf(cfg.key().isBlank()) }
+    var hasKey by remember { mutableStateOf(store.hasKey()) }
+    var settings by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
-    var provider by remember { mutableStateOf(cfg.provider) }
-    val listState = rememberLazyListState()
-
-    var mode by remember { mutableStateOf("chat") }
+    var voiceNote by remember { mutableStateOf<String?>(null) }
     var chatId by remember { mutableStateOf(0) }
     var confirmNew by remember { mutableStateOf(false) }
+    var cats by remember { mutableStateOf<List<Category>>(emptyList()) }
+    var problems by remember { mutableStateOf<Map<Int, String?>>(emptyMap()) }
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(Unit) { cats = repo.dao.categories().filter { !it.archived } }
+    val review = reviewUi
+    val snapshot = review?.drafts?.map { it.id to it.p }.orEmpty()
+    LaunchedEffect(snapshot) { problems = snapshot.associate { (id, p) -> id to (QuickAi.validate(p) ?: sink.problem(p)) } }
+
     val session = remember(chatId) {
         AiSession(
-            repo, cfg,
+            repo, cfg, store,
+            review = { r ->
+                val d = CompletableDeferred<List<QuickAi.Proposal>?>()
+                var next = 1
+                reviewUi = ReviewUi(r.items.map { Draft(next++, it) }, r.warnings, d)
+                val out = d.await()
+                reviewUi = null
+                out
+            },
             confirm = { what ->
                 val d = CompletableDeferred<Boolean>()
                 pending = what to d
@@ -76,64 +144,76 @@ fun AssistantScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Mod
                 ok
             },
             show = { role, text -> bubbles.add(Bubble(role, text)) },
-        )
+        ).also { it.restore(cfg.chat()) }
     }
-    LaunchedEffect(bubbles.size, busy) { if (bubbles.isNotEmpty()) listState.animateScrollToItem(bubbles.size - 1) }
+    LaunchedEffect(bubbles.size, busy, reviewUi) { val n = bubbles.size + (if (reviewUi != null) 1 else 0); if (n > 0) listState.animateScrollToItem(n - 1) }
 
-    fun send() {
-        val text = input.trim()
-        if (text.isEmpty() || busy) return
-        input = ""
-        bubbles.add(Bubble("me", text))
+    val listen = rememberVoiceInput(prefs.lang, onText = { input = (input + " " + it).trim(); voiceNote = null }, onMessage = { voiceNote = it.ifBlank { null } })
+
+    fun send(text: String) {
+        val msg = text.trim()
+        if (msg.isEmpty() || busy) return
+        input = ""; voiceNote = null
+        bubbles.add(Bubble("me", msg))
         busy = true
         scope.launch {
             try {
-                session.send(text)
-            } catch (e: AiError) {
+                session.send(msg)
+            } catch (e: QuickAiHttpError) {
                 bubbles.add(Bubble("error", e.friendly()))
+            } catch (e: WrongModelException) {
+                bubbles.add(Bubble("error", "الرد جه من موديل غير المتوقع فاتجاهلته. مفيش حاجة اتسجلت."))
             } catch (e: Exception) {
-                bubbles.add(Bubble("error", "Could not reach the assistant. Check your internet and try again."))
+                bubbles.add(Bubble("error", QUICK_AI_OFFLINE))
             } finally {
                 busy = false
+                cfg.saveChat(session.history)
             }
         }
     }
 
     Scaffold(modifier = modifier, contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0), topBar = {
         TabBar("Miqrish") {
-            if (mode == "chat" && !settings && bubbles.isNotEmpty()) TextButton(onClick = { confirmNew = true }, enabled = !busy) { Text("＋ New chat") }
-            if (mode == "chat") TextButton(onClick = { settings = !settings }) { Text(if (settings) "Chat" else "Settings") }
+            if (hasKey && !settings && bubbles.isNotEmpty()) TextButton(onClick = { confirmNew = true }, enabled = !busy) { Text("＋ New chat") }
+            if (hasKey) TextButton(onClick = { settings = !settings }) { Text(if (settings) "Chat" else "Settings") }
         }
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                Choices(listOf("chat", "quick"), mode, { if (it == "chat") "Chat" else "AI quick entry" }, { mode = it })
-            }
-            if (mode == "quick") {
-                QuickAiScreen(repo, nav, prefs, embedded = true, modifier = Modifier.weight(1f))
-            } else if (settings) {
-                AssistantSettings(cfg, repo, prefs.weeklyAiOn, provider, { provider = it }, Modifier.weight(1f)) { settings = false }
+            if (!hasKey || settings) {
+                MiqrishSettings(store, cfg, repo, prefs.weeklyAiOn, Modifier.weight(1f)) {
+                    hasKey = store.hasKey()
+                    if (!hasKey) settings = false
+                    else if (bubbles.isEmpty()) settings = false
+                }
             } else {
                 Column(Modifier.weight(1f).fillMaxSize().imePadding()) {
-                LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (bubbles.isEmpty()) item {
-                        SectionCard {
-                            Text("Hi, I'm Miqrish, your money advisor.", style = MaterialTheme.typography.titleMedium)
-                            Gap(6)
-                            Text("Tell me things like: koshary 60 · I borrowed 1000 from Basem · I paid the installment · how much did I spend on food this month? I always ask before I save anything.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState, contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        if (bubbles.isEmpty()) item {
+                            SectionCard {
+                                Text("Hi, I'm Miqrish, your money assistant.", style = MaterialTheme.typography.titleMedium)
+                                Gap(6)
+                                Text("Write anything in your own words: record, ask or change. I ask when I am not sure, and nothing is saved until you confirm.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
+                        items(bubbles.toList()) { b -> BubbleView(b) }
+                        if (review != null) item {
+                            ReviewCards(review, problems, cats)
+                        }
+                        if (busy && review == null) item { CircularProgressIndicator(Modifier.padding(8.dp)) }
                     }
-                    items(bubbles.toList()) { b -> BubbleView(b) }
-                    if (busy) item { CircularProgressIndicator(Modifier.padding(8.dp)) }
-                }
-                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), shape = FieldShape,
-                        placeholder = { Text("Write to Miqrish") },
-                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-                    )
-                    Button(onClick = { send() }, enabled = input.isNotBlank() && !busy) { Text("Send") }
-                }
+                    voiceNote?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    if (!busy && input.isBlank() && review == null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (q in quickReplies) OutlinedButton(onClick = { send(Tr.t(q, prefs.lang)) }) { Text(q, style = MaterialTheme.typography.bodySmall) }
+                    }
+                    Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        IconButton(onClick = { listen() }, enabled = !busy) { Icon(MicIcon, contentDescription = Tr.t("Speak", prefs.lang)) }
+                        OutlinedTextField(
+                            value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), shape = FieldShape,
+                            placeholder = { Text("Write to Miqrish") },
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                        )
+                        Button(onClick = { send(input) }, enabled = input.isNotBlank() && !busy) { Text("Send") }
+                    }
                 }
             }
         }
@@ -144,7 +224,7 @@ fun AssistantScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Mod
             onDismissRequest = { confirmNew = false },
             title = { Text("Start a new chat?") },
             text = { Text("This clears the current chat only. Your spending and what Miqrish learned about you stay saved.") },
-            confirmButton = { TextButton(onClick = { bubbles.clear(); pending = null; chatId++; confirmNew = false }) { Text("Yes, start new") } },
+            confirmButton = { TextButton(onClick = { bubbles.clear(); pending = null; reviewUi?.done?.complete(null); cfg.clearChat(); chatId++; confirmNew = false }) { Text("Yes, start new") } },
             dismissButton = { TextButton(onClick = { confirmNew = false }) { Text("No") } },
         )
     }
@@ -157,6 +237,25 @@ fun AssistantScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Mod
             confirmButton = { TextButton(onClick = { d.complete(true) }) { Text("Yes, save") } },
             dismissButton = { TextButton(onClick = { d.complete(false) }) { Text("No") } },
         )
+    }
+}
+
+/** Editable cards for the money events Miqrish understood. "Confirm all" is the only thing that saves them. */
+@Composable
+private fun ReviewCards(r: ReviewUi, problems: Map<Int, String?>, cats: List<Category>) {
+    val cards = remember(r) { mutableStateListOf<Draft>().also { it.addAll(r.drafts) } }
+    var nextId by remember(r) { mutableStateOf((r.drafts.maxOfOrNull { it.id } ?: 0) + 1) }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Label("Review and confirm")
+        cards.forEach { d ->
+            key(d.id) {
+                ProposalCard(d.p, problems[d.id], r.warnings.getOrNull(r.drafts.indexOf(d)), cats, onChange = { d.p = it }, onDelete = { cards.remove(d) })
+            }
+        }
+        OutlinedButton(onClick = { cards.add(Draft(nextId++, QuickAi.blankProposal(LocalDate.now()))) }) { Text("＋ Add one") }
+        val ready = cards.isNotEmpty() && cards.all { problems[it.id] == null }
+        Button(enabled = ready, modifier = Modifier.fillMaxWidth(), onClick = { r.done.complete(cards.map { it.p }) }) { Text(Tr.t("Confirm all", LocalLang.current) + " (" + cards.size + ")") }
+        TextButton(onClick = { r.done.complete(null) }) { Text("Cancel") }
     }
 }
 
@@ -177,67 +276,36 @@ private fun BubbleView(b: Bubble) {
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
         Box(Modifier.clip(RoundedCornerShape(16.dp)).background(bg).padding(horizontal = 14.dp, vertical = 10.dp)) {
-            Text((if (b.role == "done") "✓ " else "") + b.text, color = fg)
+            Text((if (b.role == "done" && !b.text.startsWith("🧠")) "✓ " else "") + b.text, color = fg)
         }
     }
 }
 
+/** The key (one, encrypted), this month's cost, the Friday summary switch, and what Miqrish learned: each note can be edited, deleted or added by hand. */
 @Composable
-private fun AssistantSettings(cfg: AiConfig, repo: Repo, weeklyOn: Boolean, provider: AiProvider, onProvider: (AiProvider) -> Unit, modifier: Modifier, onDone: () -> Unit) {
-    var key by remember(provider) { mutableStateOf(cfg.key(provider)) }
-    var model by remember(provider) { mutableStateOf(cfg.model(provider)) }
-    var notesVersion by remember { mutableStateOf(0) }
+private fun MiqrishSettings(store: QuickAiStore, cfg: AiConfig, repo: Repo, weeklyOn: Boolean, modifier: Modifier, onKeyChanged: () -> Unit) {
     var weeklyState by remember { mutableStateOf(weeklyOn) }
-    var status by remember { mutableStateOf("") }
-    var checking by remember { mutableStateOf(false) }
+    var notesVersion by remember { mutableStateOf(0) }
+    var costVersion by remember { mutableStateOf(0) }
+    var editing by remember { mutableStateOf<Int?>(null) }   // index of the note being edited, -1 = a new one
     val scope = rememberCoroutineScope()
-    Column(modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SectionCard {
-            Label("Choose the company")
-            Gap(6)
-            Choices(AiProvider.entries.toList(), provider, { it.label }, { cfg.provider = it; onProvider(it) })
-            Gap(8)
-            Text("Get a key at " + provider.keyHelp + ". Gemini has a free plan that is enough for personal use.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Gap(10)
-            OutlinedTextField(
-                value = key, onValueChange = { key = it }, label = { Text("Your API key") }, singleLine = true, shape = FieldShape,
-                visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(),
-            )
-            Gap(8)
-            OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Model") }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth())
-            Gap(10)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        cfg.setKey(provider, key); cfg.setModel(provider, model)
-                        // Check the key right away, so a wrong key is explained here and not in the middle of a chat.
-                        checking = true; status = "Checking the key..."
-                        scope.launch {
-                            try {
-                                app.pocketta.ai.AiClient.pickModel(provider, key.trim())
-                                status = ""; onDone()
-                            } catch (e: AiError) {
-                                status = e.friendly()
-                            } catch (e: Exception) {
-                                status = "Could not reach the company. Check your internet."
-                            }
-                            checking = false
-                        }
-                    },
-                    enabled = key.isNotBlank() && !checking,
-                ) { Text("Save and chat") }
-                if (cfg.key(provider).isNotBlank()) OutlinedButton(onClick = { cfg.removeKey(provider); key = "" }) { Text("Remove key") }
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        QuickAiSetup(store) { costVersion++; onKeyChanged() }
+        if (store.hasKey()) {
+            SectionCard {
+                Label("Cost")
+                Gap(6)
+                Text(remember(costVersion) { costLine(store) }, style = MaterialTheme.typography.bodySmall)
+                Gap(4)
+                Text("الموديل: " + QuickAi.MODEL + " (ثابت). مصدر الأسعار: " + QuickAi.PRICE_SOURCE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (status.isNotEmpty()) { Gap(8); Text(status, color = MaterialTheme.colorScheme.error) }
-            Gap(8)
-            Text("The key stays on this phone only. It is not in your backups and it is sent only to the company you picked. Your chat is sent to that company, and any cost is on your own account there.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        SectionCard {
-            Label("Friday summary")
-            Gap(6)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Let Miqrish write my Friday summary (uses a little of your key's balance)", Modifier.weight(1f))
-                androidx.compose.material3.Switch(checked = weeklyState, onCheckedChange = { v -> weeklyState = v; scope.launch { repo.set("weeklyAiOn", v) } })
+            SectionCard {
+                Label("Friday summary")
+                Gap(6)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Let Miqrish write my Friday summary (uses a little of your key's balance)", Modifier.weight(1f))
+                    Switch(checked = weeklyState, onCheckedChange = { v -> weeklyState = v; scope.launch { repo.set("weeklyAiOn", v) } })
+                }
             }
         }
         SectionCard {
@@ -245,10 +313,32 @@ private fun AssistantSettings(cfg: AiConfig, repo: Repo, weeklyOn: Boolean, prov
             Gap(6)
             val notes = remember(notesVersion) { cfg.notes() }
             if (notes.isEmpty()) Text("Nothing yet. When you correct it or tell it a habit, it remembers here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            else {
-                for (n in notes) Text("• $n", style = MaterialTheme.typography.bodyMedium)
-                TextButton(onClick = { cfg.clearNotes(); notesVersion++ }) { Text("Forget everything") }
+            notes.forEachIndexed { i, n ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(n.text, style = MaterialTheme.typography.bodyMedium)
+                        if (n.epochDay > 0) Text(
+                            LocalDate.ofEpochDay(n.epochDay).format(DateTimeFormatter.ofPattern("d MMM yyyy")),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    TextButton(onClick = { editing = i }) { Text("Edit") }
+                    TextButton(onClick = { cfg.removeNote(i); notesVersion++ }) { Text("Delete") }
+                }
             }
+            Gap(6)
+            OutlinedButton(onClick = { editing = -1 }) { Text("＋ Add a note") }
+            if (notes.isNotEmpty()) TextButton(onClick = { cfg.clearNotes(); notesVersion++ }) { Text("Forget everything") }
         }
+    }
+    editing?.let { idx ->
+        var text by remember(idx) { mutableStateOf(if (idx >= 0) cfg.notes().getOrNull(idx)?.text.orEmpty() else "") }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(if (idx >= 0) "Edit note" else "Add a note") },
+            text = { OutlinedTextField(value = text, onValueChange = { text = it }, shape = FieldShape, modifier = Modifier.fillMaxWidth(), placeholder = { Text("koshary = Food") }) },
+            confirmButton = { TextButton(onClick = { if (idx >= 0) cfg.editNote(idx, text) else cfg.addNote(text); notesVersion++; editing = null }, enabled = text.isNotBlank()) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+        )
     }
 }

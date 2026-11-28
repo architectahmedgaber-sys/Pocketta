@@ -5,7 +5,7 @@ const mem = new Map();
 globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, v), removeItem: (k) => mem.delete(k) };
 const SECRET = 'sk-ant-api03-TEST-SECRET-KEY-1234567890';
 // Where a key could sit in this browser: Miqrish's own entry (and, defensively, any Quick AI entry).
-mem.set('pocketta-ai', JSON.stringify({ provider: 'CLAUDE', keys: { CLAUDE: SECRET } }));
+mem.set('pocketta-ai', JSON.stringify({ key: SECRET, provider: 'CLAUDE', keys: { CLAUDE: SECRET } }));
 mem.set('pocketta-quickai', JSON.stringify({ key: SECRET }));
 const R = await import('../../web/js/store.js');
 const backup = R.exportJson();

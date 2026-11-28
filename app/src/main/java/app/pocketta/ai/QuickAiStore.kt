@@ -57,6 +57,19 @@ class QuickAiStore(context: Context) {
         try { KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.deleteEntry(ALIAS) } catch (e: Exception) { /* nothing to delete */ }
     }
 
+    /**
+     * Miqrish used to keep a plain-text key of its own (and Gemini / ChatGPT keys). Now there is one key, here, encrypted.
+     * Moves an old Claude key over when there is no key yet, and always wipes the old keys, models and provider.
+     */
+    fun importLegacy(context: Context) {
+        val old = context.applicationContext.getSharedPreferences("pocketta_ai", Context.MODE_PRIVATE)
+        val legacy = old.getString("key_CLAUDE", "").orEmpty().trim()
+        if (legacy.isNotEmpty() && !hasKey()) try { setKey(legacy) } catch (e: Exception) { /* the user can paste it again */ }
+        val e = old.edit()
+        for (k in old.all.keys) if (k.startsWith("key_") || k.startsWith("model_") || k == "provider") e.remove(k)
+        e.apply()
+    }
+
     /** What the screen shows for a saved key: only the last 4 characters. */
     fun masked(): String? = key()?.let { QuickAi.maskKey(it) }
 
@@ -80,16 +93,16 @@ class QuickAiStore(context: Context) {
         val a = JSONArray(sp.getString("usage", "[]"))
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
-            QuickAi.UsageEntry(o.getString("m"), o.getLong("i"), o.getLong("o"), o.optBoolean("ok", true))
+            QuickAi.UsageEntry(o.getString("m"), o.getLong("i"), o.getLong("o"), o.optBoolean("ok", true), o.optLong("w", 0), o.optLong("r", 0))
         }
     } catch (e: Exception) { emptyList() }
 
     /** Adds one request's tokens from the answer's "usage" field. Keeps the last [MAX_ENTRIES] requests. */
     @Synchronized
     fun addUsage(u: QuickAi.Usage, ok: Boolean, month: String = YearMonth.now().toString()) {
-        val all = (entries() + QuickAi.UsageEntry(month, u.inputTokens, u.outputTokens, ok)).takeLast(MAX_ENTRIES)
+        val all = (entries() + QuickAi.UsageEntry(month, u.inputTokens, u.outputTokens, ok, u.cacheWriteTokens, u.cacheReadTokens)).takeLast(MAX_ENTRIES)
         val a = JSONArray()
-        all.forEach { a.put(JSONObject().put("m", it.month).put("i", it.inputTokens).put("o", it.outputTokens).put("ok", it.ok)) }
+        all.forEach { a.put(JSONObject().put("m", it.month).put("i", it.inputTokens).put("o", it.outputTokens).put("ok", it.ok).put("w", it.cacheWriteTokens).put("r", it.cacheReadTokens)) }
         sp.edit().putString("usage", a.toString()).apply()
     }
 

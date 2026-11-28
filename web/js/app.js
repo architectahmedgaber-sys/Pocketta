@@ -1,7 +1,7 @@
 import * as C from './core.js';
 import * as R from './store.js';
 import { shareMonth } from './share.js';
-import { startArabic, isArabic } from './i18n.js';
+import { startArabic, isArabic, tr } from './i18n.js';
 import { PRIVACY } from './privacy.js';
 import { COUNTRIES, OTHER_CURRENCIES, FLAGS, CURRENCY_AR, decimalsOf } from './countries.js';
 import * as P from './plan.js';
@@ -48,7 +48,7 @@ const ui = {
   hideInstall: false, updateReady: false,
   mp: { open: null },
   search: null,
-  chat: { bubbles: [], busy: false, settings: null, draft: '', session: null },
+  chat: { bubbles: [], busy: false, settings: null, draft: '', session: null, review: null, init: false, voice: '', msg: '', replacing: false, testing: false },
 };
 try { ui.hideInstall = localStorage.getItem('pocketta-hide-install') === '1'; ui.hideGuide = localStorage.getItem('pocketta-hide-guide') === '1'; } catch { /* private mode */ }
 const cur = () => ui.stack[ui.stack.length - 1];
@@ -167,10 +167,10 @@ function resetAll() {
           if (v.toUpperCase() !== 'DELETE' && v !== 'امسح') return 'Type the word exactly';
           (async () => {
             if (synced) { try { await Sync.deleteCloud(); } catch { /* offline: still sign out so the old data does not come back */ } Sync.signOut(); }
-            AI.cfg.clearNotes();
+            AI.cfg.clearNotes(); AI.cfg.clearChat();
             R.wipe();
             try { for (const k of ['pocketta.icons', 'pocketta-safety-copy', 'pocketta-hide-install', 'pocketta-hide-guide']) localStorage.removeItem(k); } catch { /* fine */ }
-            ui.chat = { bubbles: [], busy: false, settings: null, draft: '', session: null };
+            ui.chat = { bubbles: [], busy: false, settings: null, draft: '', session: null, review: null, init: false, voice: '', msg: '', replacing: false, testing: false };
             ui.hideInstall = false; ui.hideGuide = false;
             ui.stack = [{ r: 'home' }]; render(); toast('Everything was deleted');
           })();
@@ -2017,52 +2017,119 @@ function raiseSheet(ym0) {
   });
 }
 
-// ---------- Miqrish (the AI advisor) ----------
+// ---------- Miqrish (the money assistant) ----------
+
+const QUICK_REPLIES = ['How much did I spend today?', 'What is coming up?', 'How much is left this month?', 'Can I afford a phone for 8000?', 'Undo the last thing I saved'];
+const RV_TYPES = [['expense', 'Expense'], ['income', 'Income'], ['loan_received', 'I borrowed'], ['loan_given', 'I lent'], ['loan_repaid_given', 'I paid back'], ['loan_repaid_received', 'Paid me back']];
+const MIC_SVG = '<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" d="M12,14c1.66,0 2.99,-1.34 2.99,-3L15,5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11L5,11c0,3.41 2.72,6.23 6,6.72L11,21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z"/></svg>';
+const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+const usd = (v) => (v < 0.01 ? v.toFixed(5) : v.toFixed(3));
 
 function chatBubble([role, text]) {
-  return `<div class="bubble-row ${role === 'me' ? 'me' : ''}"><div class="bubble ${role}">${role === 'done' ? '✓ ' : ''}${esc(text)}</div></div>`;
+  return `<div class="bubble-row ${role === 'me' ? 'me' : ''}"><div class="bubble ${role}">${role === 'done' && !text.startsWith('🧠') ? '✓ ' : ''}${esc(text)}</div></div>`;
 }
+
+/** One editable card for a money event Miqrish understood. */
+function reviewCard(p, i, warn) {
+  const money = p.type === 'expense' || p.type === 'income', loan = p.type === 'loan_received' || p.type === 'loan_given';
+  const cats = R.categories().filter((c) => c.kind === (p.type === 'income' ? 'INCOME' : 'EXPENSE') && !c.archived);
+  const names = [...new Set([...(p.category && !cats.some((c) => c.name === p.category) ? [p.category] : []), ...cats.map((c) => c.name)])];
+  return card(
+    `<div class="row-flex"><select class="inp" data-rv="type" data-i="${i}">${RV_TYPES.map(([v, l]) => `<option value="${v}" ${v === p.type ? 'selected' : ''}>${esc(tr(l))}</option>`).join('')}</select><span class="grow"></span><button class="btn text" data-act="rv-del" data-i="${i}">Delete</button></div>` +
+    `<label class="field"><span>Amount</span><div class="input-wrap"><input data-rv="amount" data-i="${i}" inputmode="decimal" value="${esc(p.amount ? String(p.amount) : '')}" autocomplete="off"></div></label>` +
+    (money ? `<label class="field"><span>Category</span><div class="input-wrap"><select data-rv="category" data-i="${i}"><option value="">—</option>${names.map((n) => `<option ${n === p.category ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div></label>` : `<label class="field"><span>Person</span><div class="input-wrap"><input data-rv="person" data-i="${i}" value="${esc(p.person || '')}" autocomplete="off"></div></label>`) +
+    `<label class="field"><span>Note</span><div class="input-wrap"><input data-rv="note" data-i="${i}" value="${esc(p.note)}" autocomplete="off"></div></label>` +
+    `<label class="field"><span>Date</span><div class="input-wrap"><input data-rv="date" data-i="${i}" type="date" value="${esc(p.date)}"></div></label>` +
+    (loan ? `<label class="field"><span>Pay back by</span><div class="input-wrap"><input data-rv="dueDate" data-i="${i}" type="date" value="${esc(p.dueDate || '')}"></div></label>` : '') +
+    (warn ? `<div class="small warn-t">⚠ ${esc(warn)}</div>` : '') + `<div class="small bad-t" data-rvp="${i}">${esc(AI.problem(p) || '')}</div>`);
+}
+function reviewHtml(rv) {
+  return label('Review and confirm') + rv.items.map((p, i) => reviewCard(p, i, rv.warnings[i])).join('') +
+    `<div class="btns"><button class="btn tonal" data-act="rv-add">＋ Add one</button></div>` +
+    `<div class="btns"><button class="btn filled" data-act="rv-ok" id="rv-ok" ${rvReady(rv) ? '' : 'disabled'}>${esc(tr('Confirm all'))} (${rv.items.length})</button><button class="btn text" data-act="rv-cancel">Cancel</button></div>`;
+}
+const rvReady = (rv) => rv.items.length > 0 && rv.items.every((p) => !AI.problem(p));
+/** Updates the problem lines and the confirm button without redrawing, so typing in a card keeps its focus. */
+function rvRefresh() {
+  const rv = ui.chat.review;
+  if (!rv) return;
+  rv.items.forEach((p, i) => { const el = $(`[data-rvp="${i}"]`); if (el) el.textContent = AI.problem(p) || ''; });
+  const ok = $('#rv-ok'); if (ok) ok.disabled = !rvReady(rv);
+}
+
+function aiSettingsHtml() {
+  const ch = ui.chat, has = AI.hasKey(), notes = AI.cfg.notes();
+  const key = AI.cfg.key();
+  return `<main class="page" id="aiset">` +
+    card(has && !ch.replacing
+      ? label('المساعد شغّال') + `<div class="mid">المفتاح المحفوظ: ${esc('••••••••' + key.slice(-4))}</div><div class="small">محفوظ على المتصفح ده بس. مش بيتنقل مع النسخة الاحتياطية ولا المزامنة.</div><div class="btns"><button class="btn filled" data-act="ai-replace">استبدال</button><button class="btn tonal" data-act="ai-remove">حذف</button></div>`
+      : label('إعداد مساعد الذكاء الاصطناعي') +
+        `<div>اكتب أي حاجة بالعامية، ومقرش يفهمها ويطلعلك كروت تراجعها وتأكدها قبل ما تتسجل.</div><div class="small">كل واحد بيستخدم مفتاح Anthropic بتاعه هو، والتكلفة سنتات في الشهر (الموديل الصغير بس). اعمل مفتاح جديد مخصوص، وحدد له حد صرف شهري صغير (مثلاً ٥ دولار) من إعدادات Anthropic. الجزء ده بيحصل على console.anthropic.com.</div>` +
+        field('key', 'المفتاح (sk-ant-...)', '', { type: 'password' }) +
+        `<div class="btns"><button class="btn filled" data-act="ai-save" ${ch.testing ? 'disabled' : ''}>اختبار</button>${has ? `<button class="btn text" data-act="ai-cancel-replace">إلغاء</button>` : ''}</div>` +
+        `<div class="small">المفتاح بيتحفظ بعد ما الاختبار ينجح. الاختبار بيبعت طلب صغير جداً لـ api.anthropic.com بس. ماتبعتش المفتاح لأي حد.${ch.msg ? '' : ''}</div>${ch.msg ? `<div class="small bad-t">${esc(ch.msg)}</div>` : ''}`) +
+    (has ? card(label('Cost') + `<div class="small">هذا الشهر: حوالي $${usd(AI.monthCost())} (${AI.monthRequests()} طلب). تقدير على سعر $0.1 لكل مليون توكن دخل و $0.5 لكل مليون توكن خرج.</div><div class="small">الموديل: claude-haiku-5-5 (ثابت).</div>`) +
+      card(label('Friday summary') + `<label class="switch-row"><span>Let Miqrish write my Friday summary (uses a little of your key's balance)</span><input type="checkbox" data-act="toggle-weekly" ${R.S().weeklyAiOn !== false ? 'checked' : ''}></label>`) : '') +
+    card(label('What Miqrish learned about you') + (notes.length
+      ? notes.map((n, i) => `<div class="row-flex"><div class="grow"><div>${esc(n.t)}</div>${n.d ? `<div class="small">${esc(C.fmtDay(n.d))}, ${C.ymd(n.d).y}</div>` : ''}</div><button class="btn text" data-act="note-edit" data-i="${i}">Edit</button><button class="btn text" data-act="note-del" data-i="${i}">Delete</button></div>`).join('')
+      : `<div class="small">Nothing yet. When you correct it or tell it a habit, it remembers here.</div>`) +
+      `<div class="btns"><button class="btn tonal" data-act="note-add">＋ Add a note</button>${notes.length ? `<button class="btn text" data-act="ai-forget">Forget everything</button>` : ''}</div>`) + `</main>`;
+}
+
 function assistantPage() {
-  const ch = ui.chat, prov = AI.cfg.provider();
-  const settings = ch.settings ?? !AI.cfg.key();
-  const bar = topbar('Miqrish', `${!settings && ch.bubbles.length ? `<button class="btn text" data-act="ai-new" ${ch.busy ? 'disabled' : ''}>＋ New chat</button>` : ''}<button class="btn text" data-act="ai-toggle">${settings ? 'Chat' : 'Settings'}</button>`);
-  if (settings) {
-    const notes = AI.cfg.notes();
-    return bar + `<main class="page" id="aiset">` + card(label('Choose the company') +
-      chips('aiprov', Object.entries(AI.PROVIDERS).map(([k, v]) => [k, v.label]), prov) +
-      `<div class="small">Get a key at ${esc(AI.PROVIDERS[prov].help)}. Gemini has a free plan that is enough for personal use.</div>` +
-      field('key', 'Your API key', AI.cfg.key(prov), { type: 'password' }) + field('model', 'Model', AI.cfg.model(prov)) +
-      `<div class="btns"><button class="btn filled" data-act="ai-save">Save and chat</button>${AI.cfg.key(prov) ? `<button class="btn tonal" data-act="ai-remove">Remove key</button>` : ''}</div>` +
-      `<div class="small">The key stays in this browser only. It is not in your backups and it is sent only to the company you picked. Your chat is sent to that company, and any cost is on your own account there.</div>`) +
-      card(label('Friday summary') + `<label class="switch-row"><span>Let Miqrish write my Friday summary (uses a little of your key's balance)</span><input type="checkbox" data-act="toggle-weekly" ${R.S().weeklyAiOn !== false ? 'checked' : ''}></label>`) +
-      card(label('What Miqrish learned about you') + (notes.length ? notes.map((n) => `<div>• ${esc(n)}</div>`).join('') + `<div class="btns"><button class="btn text" data-act="ai-forget">Forget everything</button></div>`
-        : `<div class="small">Nothing yet. When you correct it or tell it a habit, it remembers here.</div>`)) + `</main>`;
-  }
-  const intro = ch.bubbles.length ? '' : card(`<div class="mid">Hi, I'm Miqrish, your money advisor.</div><div class="small">Tell me things like: koshary 60 · I borrowed 1000 from Basem · I paid the installment · how much did I spend on food this month? I always ask before I save anything.</div>`);
-  return bar + `<main class="page chatpage"><div id="chat">${intro}${ch.bubbles.map(chatBubble).join('')}${ch.busy ? '<div class="small">…</div>' : ''}</div>
-    <div class="chatbar"><input id="ai-in" placeholder="Write to Miqrish" value="${esc(ch.draft)}" autocomplete="off"><button class="btn filled" data-act="ai-send" ${ch.busy ? 'disabled' : ''}>Send</button></div></main>`;
+  const ch = ui.chat;
+  if (!ch.init) { ch.init = true; ch.bubbles = AI.savedBubbles(); }
+  const settings = ch.settings ?? !AI.hasKey();
+  const bar = topbar('Miqrish', `${!settings && ch.bubbles.length ? `<button class="btn text" data-act="ai-new" ${ch.busy ? 'disabled' : ''}>＋ New chat</button>` : ''}${AI.hasKey() ? `<button class="btn text" data-act="ai-toggle">${settings ? 'Chat' : 'Settings'}</button>` : ''}`);
+  if (settings) return bar + aiSettingsHtml();
+  const intro = ch.bubbles.length ? '' : card(`<div class="mid">Hi, I'm Miqrish, your money assistant.</div><div class="small">Write anything in your own words: record, ask or change. I ask when I am not sure, and nothing is saved until you confirm.</div>`);
+  const quick = !ch.busy && !ch.draft && !ch.review ? `<div class="qchips">${QUICK_REPLIES.map((q) => `<button type="button" class="chip" data-act="ai-quick" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : '';
+  return bar + `<main class="page chatpage"><div id="chat">${intro}${ch.bubbles.map(chatBubble).join('')}${ch.review ? `<div class="rv">${reviewHtml(ch.review)}</div>` : ''}${ch.busy && !ch.review ? '<div class="small">…</div>' : ''}</div>
+    ${ch.voice ? `<div class="small">${esc(ch.voice)}</div>` : ''}
+    <div class="chatbar">${quick}<div class="chatrow">${SpeechRec ? `<button class="icon-btn" data-act="ai-mic" aria-label="${esc(tr('Speak'))}" ${ch.busy ? 'disabled' : ''}>${MIC_SVG}</button>` : ''}<input id="ai-in" placeholder="Write to Miqrish" value="${esc(ch.draft)}" autocomplete="off"><button class="btn filled" data-act="ai-send" ${ch.busy ? 'disabled' : ''}>Send</button></div></div></main>`;
 }
 function aiSession() {
   const ch = ui.chat;
   if (!ch.session) {
     ch.session = AI.createSession({
+      review: (items, warnings) => new Promise((resolve) => { ch.review = { items: items.map((p) => ({ ...p })), warnings, resolve }; render(); window.scrollTo(0, document.body.scrollHeight); }),
       confirm: (what) => new Promise((resolve) => sheet({ title: 'Save this?', body: `<p>${esc(what)}</p>`, saveLabel: 'Yes, save', onSave: () => { resolve(true); }, onClose: () => resolve(false) })),
       show: (role, text) => { ch.bubbles.push([role, text]); if (cur().r === 'assistant') render(); },
     });
   }
   return ch.session;
 }
-async function aiSend() {
-  const ch = ui.chat, inp = $('#ai-in'), text = (inp?.value || '').trim();
+async function aiSend(text) {
+  const ch = ui.chat;
+  text = (text ?? $('#ai-in')?.value ?? '').trim();
   if (!text || ch.busy) return;
-  ch.draft = '';
+  ch.draft = ''; ch.voice = '';
   ch.bubbles.push(['me', text]);
   ch.busy = true;
   render();
   try { await aiSession().send(text); }
-  catch (e) { ch.bubbles.push(['error', e instanceof AI.AiError ? e.friendly() : 'Could not reach the assistant. Check your internet and try again.']); }
+  catch (e) {
+    ch.bubbles.push(['error', e instanceof AI.AiError ? e.friendly() : e instanceof AI.WrongModelError ? 'الرد جه من موديل غير المتوقع فاتجاهلته. مفيش حاجة اتسجلت.' : AI.OFFLINE]);
+  }
   ch.busy = false;
   render();
+}
+function aiMic() {
+  const ch = ui.chat;
+  if (!SpeechRec || ch.busy) return;
+  const r = new SpeechRec();
+  r.lang = isArabic() ? 'ar-EG' : 'en-US'; r.interimResults = false; r.maxAlternatives = 1;
+  r.onresult = (e) => { const t = e.results[0]?.[0]?.transcript || ''; ch.draft = `${ch.draft} ${t}`.trim(); ch.voice = ''; render(); $('#ai-in')?.focus(); };
+  r.onerror = () => { ch.voice = tr('Voice entry did not work. Type instead.'); render(); };
+  r.onend = () => { if (ch.voice === tr('Listening...')) { ch.voice = ''; render(); } };
+  ch.voice = tr('Listening...'); render();
+  if (!localStorage.getItem('pocketta-mic-note')) { try { localStorage.setItem('pocketta-mic-note', '1'); } catch { /* fine */ } toast(tr('On the web the browser turns your voice into text, using its own speech service.'), 5000); }
+  try { r.start(); } catch { ch.voice = ''; render(); }
+}
+function noteSheet(i) {
+  const notes = AI.cfg.notes();
+  sheet({ title: i >= 0 ? 'Edit note' : 'Add a note', body: field('note', 'Note', i >= 0 ? notes[i]?.t || '' : '', { ph: 'koshary = Food' }), saveLabel: 'Save',
+    onSave: (root) => { const t = val(root, 'note').trim(); if (!t) return 'Type the note'; if (i >= 0) AI.cfg.editNote(i, t); else AI.cfg.addNote(t); render(); } });
 }
 
 // ---------- More ----------
@@ -2598,22 +2665,33 @@ const actions = {
   'mp-save': () => { const v = C.parseNumber($('#monthplan [name="living"]').value); R.setSetting('livingBase', v > 0 ? v : 0); toast('Saved'); },
   'mp-living': (el) => livingSheet(+el.dataset.ym),
   'mp-raise': (el) => raiseSheet(+el.dataset.ym),
-  'ai-toggle': () => { ui.chat.settings = !(ui.chat.settings ?? !AI.cfg.key()); render(); },
+  'ai-toggle': () => { ui.chat.settings = !(ui.chat.settings ?? !AI.hasKey()); ui.chat.replacing = false; ui.chat.msg = ''; render(); },
   'ai-save': async () => {
-    const root = $('#aiset'), p = AI.cfg.provider(), key = val(root, 'key').trim();
+    const root = $('#aiset'), key = val(root, 'key').trim(), ch = ui.chat;
     if (!key) return toast('Paste your key first');
-    AI.cfg.setKey(p, key); AI.cfg.setModel(p, val(root, 'model') || AI.PROVIDERS[p].model);
-    // Check the key right away, so a wrong key is explained here and not in the middle of a chat.
-    try { await AI.pickModel(p, key); }
-    catch (e) { return toast(e instanceof AI.AiError ? e.friendly() : 'Could not reach the company. Check your internet.', 6000); }
-    ui.chat.settings = false; ui.chat.session = null; render();
+    // The key is saved only after a tiny test request passes, so a wrong key is explained here and not in the middle of a chat.
+    ch.testing = true; ch.msg = ''; render();
+    try { await AI.testKey(key); AI.cfg.setKey(key); ch.settings = false; ch.replacing = false; ch.session = null; }
+    catch (e) { ch.msg = e instanceof AI.AiError ? e.friendly() : e instanceof AI.WrongModelError ? 'الرد جه من موديل غير المتوقع فاتجاهلته. المفتاح ما اتحفظش.' : AI.OFFLINE; }
+    ch.testing = false; render();
   },
-  'ai-remove': () => { AI.cfg.setKey(AI.cfg.provider(), ''); render(); },
+  'ai-replace': () => { ui.chat.replacing = true; ui.chat.msg = ''; render(); },
+  'ai-cancel-replace': () => { ui.chat.replacing = false; ui.chat.msg = ''; render(); },
+  'ai-remove': () => { AI.cfg.setKey(''); ui.chat.replacing = false; ui.chat.session = null; ui.chat.settings = null; render(); },
   'ai-new': () => {
     if (ui.chat.busy) return;
     sheet({ title: 'Start a new chat?', body: `<p>This clears the current chat only. Your spending and what Miqrish learned about you stay saved.</p>`, saveLabel: 'Yes, start new',
-      onSave: () => { ui.chat.bubbles = []; ui.chat.session = null; ui.chat.draft = ''; render(); } });
+      onSave: () => { ui.chat.review?.resolve(null); ui.chat.review = null; ui.chat.bubbles = []; ui.chat.session?.reset(); ui.chat.session = null; AI.cfg.clearChat(); ui.chat.draft = ''; render(); } });
   },
+  'ai-quick': (el) => aiSend(tr(el.dataset.q)),
+  'ai-mic': () => aiMic(),
+  'rv-del': (el) => { const rv = ui.chat.review; if (rv) { rv.items.splice(+el.dataset.i, 1); rv.warnings.splice(+el.dataset.i, 1); render(); } },
+  'rv-add': () => { const rv = ui.chat.review; if (rv) { rv.items.push(AI.blankProposal()); rv.warnings.push(null); render(); } },
+  'rv-cancel': () => { const rv = ui.chat.review; ui.chat.review = null; rv?.resolve(null); render(); },
+  'rv-ok': () => { const rv = ui.chat.review; if (!rv || !rvReady(rv)) return; ui.chat.review = null; rv.resolve(rv.items); render(); },
+  'note-add': () => noteSheet(-1),
+  'note-edit': (el) => noteSheet(+el.dataset.i),
+  'note-del': (el) => { AI.cfg.removeNote(+el.dataset.i); render(); },
   'toggle-weekly': (el) => R.setSetting('weeklyAiOn', el.checked),
   'ai-forget': () => { AI.cfg.clearNotes(); render(); },
   'ai-send': () => aiSend(),
@@ -2729,7 +2807,6 @@ const actions = {
       if (group === 'need' || group === 'how') st[group] = el.classList.contains('on') ? v : '';
     }
     if (group === 'cmpick') { ui.cmKey = el.dataset.val; render(); }
-    if (group === 'aiprov') { AI.cfg.setProvider(el.dataset.val); render(); }
     if (group === 'catkind') { ui.catKind = el.dataset.val; render(); }
     if (group === 'theme') { R.setSetting('theme', el.dataset.val); }
     if (group === 'lockgrace') { R.setSetting('lockGrace', +el.dataset.val); }
@@ -2979,6 +3056,22 @@ document.addEventListener('input', (e) => {
   if (e.target.id === 'conv-amt') { ui.conv.amount = e.target.value; convRefresh(); }
   if (e.target.name === 'price' && cur().r === 'plan') { ui.plan.price = e.target.value; $('#afford-out').innerHTML = affordOut(); }
 });
+/** Editing a card: the change goes into the card; the type decides which boxes exist, so it redraws. */
+function rvEdit(e) {
+  const f = e.target.dataset?.rv, rv = ui.chat.review;
+  if (!f || !rv) return;
+  const p = rv.items[+e.target.dataset.i];
+  if (!p) return;
+  const v = e.target.value;
+  if (f === 'amount') p.amount = C.parseNumber(v) || 0;
+  else if (f === 'type') { p.type = v; if (v !== 'loan_received' && v !== 'loan_given') p.dueDate = null; if (e.type === 'change') { render(); return; } }
+  else if (f === 'person') p.person = v.trim() || null;
+  else if (f === 'dueDate') p.dueDate = v || null;
+  else p[f] = v;
+  rvRefresh();
+}
+document.addEventListener('input', rvEdit);
+document.addEventListener('change', rvEdit);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'qa') { e.preventDefault(); quickSubmit(); }
   if (e.key === 'Enter' && e.target.id === 'ai-in') { e.preventDefault(); aiSend(); }

@@ -25,8 +25,8 @@ class QuickAiKeyGuardTest {
         assertTrue(File(root, "app/src/main/AndroidManifest.xml").readText().contains("@xml/data_extraction_rules"))
     }
 
-    @Test fun onlyTheAssistantScreensTouchTheKeyStore() {
-        val allowed = setOf("QuickAiStore.kt", "QuickAiScreen.kt", "QuickAiSetup.kt", "SettingsScreen.kt")
+    @Test fun onlyMiqrishScreensTouchTheKeyStore() {
+        val allowed = setOf("QuickAiStore.kt", "QuickAiSetup.kt", "SettingsScreen.kt", "AssistantScreen.kt", "AiSession.kt", "ResetAll.kt")
         val users = app.filter { it.extension == "kt" && Regex("QuickAiStore|pocketta_quickai|key_enc").containsMatchIn(it.readText()) }.map { it.name }.toSet()
         assertTrue("unexpected users of the key store: ${users - allowed}", allowed.containsAll(users))
         // Database, export, backup, sync and CSV code must never reference it.

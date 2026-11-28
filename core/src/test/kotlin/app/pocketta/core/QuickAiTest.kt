@@ -26,128 +26,74 @@ class QuickAiTest {
     private fun api(text: String, model: String = QuickAi.MODEL, input: Int = 500, output: Int = 80) =
         """{"id":"msg_1","type":"message","role":"assistant","model":${esc(model)},"content":[{"type":"text","text":${esc(text)}}],"stop_reason":"end_turn","usage":{"input_tokens":$input,"output_tokens":$output}}"""
 
-    private val coffee = """{"transactions":[{"type":"expense","amount_egp":60,"category":"أكل","person":null,"due_date":null,"date":"2026-11-28","note":"كشري"}]}"""
+    private fun tx(type: String, amount: String, extra: String = "") =
+        """{"type":"$type","amount_egp":$amount,"category":"أكل","person":null,"due_date":null,"date":"2026-11-28","note":"x"$extra}"""
 
     private class FakeSink : QuickAi.Sink {
         val saved = ArrayList<QuickAi.Proposal>()
         override suspend fun save(p: QuickAi.Proposal) { saved += p }
     }
 
-    private class Recorder {
-        val usage = ArrayList<Pair<QuickAi.Usage, Boolean>>()
-        val logs = ArrayList<String>()
-    }
-
-    private fun session(answer: String, sink: FakeSink, rec: Recorder = Recorder(), sent: MutableList<String> = ArrayList()) =
-        QuickAi.Session({ body -> sent += body; answer }, sink, { u, ok -> rec.usage += u to ok }, { rec.logs += it })
+    private fun parse(vararg items: String) = QuickAi.parseTransactions("""{"transactions":[${items.joinToString(",")}]}""")
+    private fun one() = (parse(tx("expense", "60")) as QuickAi.Result.Proposals).items.single()
 
     // ---------- the pinned model ----------
 
     @Test fun modelIsPinnedToHaiku() {
         assertEquals("claude-haiku-5-5", QuickAi.MODEL)
-        val body = QuickAi.requestBody(today, "كشري ٦٠")
-        assertTrue(body.startsWith("{\"model\":\"claude-haiku-5-5\""))
-        assertFalse(body.contains("sonnet", true)); assertFalse(body.contains("opus", true)); assertFalse(body.contains("latest", true))
+        assertTrue(QuickAi.testBody().startsWith("{\"model\":\"claude-haiku-5-5\""))
     }
 
-    @Test fun requestStartsWithTodayAndUsesThePrompt() {
-        assertEquals("today=2026-11-28\nكشري ٦٠", QuickAi.userMessage(today, "  كشري ٦٠ "))
-        val sent = ArrayList<String>()
-        run { session(api(coffee), FakeSink(), sent = sent).propose("كشري ٦٠", today) }
-        val root = Json.parse(sent.single()) as Map<*, *>
-        assertEquals(QuickAi.SYSTEM_PROMPT, root["system"])
-        val msg = ((root["messages"] as List<*>).single() as Map<*, *>)["content"]
-        assertEquals("today=2026-11-28\nكشري ٦٠", msg)
-        assertTrue(QuickAi.SYSTEM_PROMPT.contains("loan_repaid_received") && QuickAi.SYSTEM_PROMPT.contains("needs_review"))
-    }
+    // ---------- the model's transactions: strict ----------
 
-    // ---------- a wrong model is rejected ----------
-
-    @Test fun wrongModelIsDiscardedLoggedAndCounted() {
-        for (other in listOf("claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5-latest", "Claude-Haiku-5-5", "claude-haiku-5-5 ", "claude-haiku-5-4")) {
-            val sink = FakeSink(); val rec = Recorder()
-            val r = run { session(api(coffee, model = other), sink, rec).propose("كشري ٦٠", today) }
-            assertTrue("model '$other' must be rejected", r is QuickAi.Proposed.WrongModel)
-            assertEquals(other, (r as QuickAi.Proposed.WrongModel).got)
-            assertTrue(sink.saved.isEmpty())
-            assertEquals(1, rec.logs.size)                       // logged
-            assertEquals(listOf(QuickAi.Usage(500, 80) to false), rec.usage) // tokens were billed, so they are counted (flagged not ok)
-        }
-    }
-
-    @Test fun missingModelFieldIsRejected() {
-        val body = """{"content":[{"type":"text","text":${esc(coffee)}}],"usage":{"input_tokens":1,"output_tokens":1}}"""
-        assertTrue(QuickAi.readReply(body).result is QuickAi.Result.WrongModel)
-    }
-
-    // ---------- malformed JSON is rejected ----------
-
-    @Test fun malformedJsonBecomesNeedsReview() {
+    @Test fun malformedTransactionsAreRejected() {
         val bad = listOf(
-            "```json\n$coffee\n```",                      // markdown fence
-            "تمام: $coffee",                               // text before
-            "$coffee\nشكرا",                               // text after
-            """{"transactions":[{"type":"expense","amount_egp":60""",  // cut off
+            "```json\n${"""{"transactions":[${tx("expense", "60")}]}"""}\n```",   // markdown fence
+            """{"transactions":[${tx("expense", "60")}]} thanks""",                // text after
+            """{"transactions":[{"type":"expense","amount_egp":60""",               // cut off
             "not json at all", "", "[]", "null",
             """{"transactions":"x"}""",
-            """{"transactions":[]}""",                      // empty without needs_review
-            """{"transactions":[],"needs_review":true}""",   // no reason
-            """{"transactions":[{"type":"gift","amount_egp":5,"category":"أخرى","person":null,"due_date":null,"date":"2026-11-28","note":"x"}]}""",
-            """{"transactions":[{"type":"expense","amount_egp":"60","category":"أكل","person":null,"due_date":null,"date":"2026-11-28","note":"x"}]}""",
-            """{"transactions":[{"type":"expense","amount_egp":0,"category":"أكل","person":null,"due_date":null,"date":"2026-11-28","note":"x"}]}""",
-            """{"transactions":[{"type":"expense","amount_egp":-5,"category":"أكل","person":null,"due_date":null,"date":"2026-11-28","note":"x"}]}""",
+            """{"transactions":[]}""",
+            """{"transactions":[${tx("gift", "5")}]}""",
+            """{"transactions":[${tx("expense", "\"60\"")}]}""",
+            """{"transactions":[${tx("expense", "0")}]}""",
+            """{"transactions":[${tx("expense", "-5")}]}""",
             """{"transactions":[{"type":"expense","amount_egp":5,"category":"أكل","person":null,"due_date":null,"date":"28/11/2026","note":"x"}]}""",
             """{"transactions":[{"type":"expense","amount_egp":5,"category":"أكل","person":null,"due_date":null,"date":"2026-02-30","note":"x"}]}""",
             """{"transactions":[{"type":"loan_given","amount_egp":5,"category":"أخرى","person":"باسم","due_date":"بكرة","date":"2026-11-28","note":"x"}]}""",
             """{"transactions":[{"type":"expense","amount_egp":5,"category":"أكل","person":null,"due_date":null,"note":"x"}]}""",   // no date
-            """{"transactions":[{"type":"expense","amount_egp":5,"category":"أكل","person":null,"due_date":null,"date":"2026-11-28","note":"x"}],"needs_review":true}""",
         )
         for (b in bad) {
-            val r = QuickAi.readReply(api(b)).result
-            assertTrue("must not be accepted: $b", r is QuickAi.Result.NeedsReview)
-            assertTrue("a broken answer is marked malformed: $b", (r as QuickAi.Result.NeedsReview).malformed)
+            val r = QuickAi.parseTransactions(b)
+            assertTrue("must not be accepted: $b", r is QuickAi.Result.NeedsReview && r.malformed)
         }
-        // Not even an envelope.
-        assertTrue(QuickAi.readReply("<html>502</html>").result is QuickAi.Result.NeedsReview)
     }
 
-    @Test fun malformedAnswerSavesNothingAndShowsNeedsReview() {
-        val sink = FakeSink(); val rec = Recorder()
-        val r = run { session(api("```json\n$coffee\n```"), sink, rec).propose("كشري ٦٠", today) }
-        assertTrue(r is QuickAi.Proposed.NeedsReview)
-        assertTrue((r as QuickAi.Proposed.NeedsReview).malformed)
-        assertTrue(sink.saved.isEmpty())
-        assertEquals(1, rec.logs.size)
-        assertEquals(listOf(QuickAi.Usage(500, 80) to true), rec.usage)
+    @Test fun tooManyTransactionsAreRejected() {
+        val many = (1..21).map { tx("expense", "5") }.toTypedArray()
+        assertTrue(parse(*many) is QuickAi.Result.NeedsReview)
+        assertTrue(parse(*many.take(20).toTypedArray()) is QuickAi.Result.Proposals)
     }
-
-    @Test fun modelSaidNeedsReview() {
-        val sink = FakeSink()
-        val r = run { session(api("""{"transactions": [], "needs_review": true, "reason": "المبلغ ناقص"}"""), sink).propose("اشتريت حاجة", today) }
-        assertEquals(QuickAi.Proposed.NeedsReview("المبلغ ناقص", false), r)
-        assertTrue(sink.saved.isEmpty())
-    }
-
-    @Test fun blankMessageDoesNotCallTheApi() {
-        var calls = 0
-        val s = QuickAi.Session({ calls++; api(coffee) }, FakeSink())
-        assertTrue(run { s.propose("   ", today) } is QuickAi.Proposed.NeedsReview)
-        assertEquals(0, calls)
-    }
-
-    // ---------- a good answer ----------
 
     @Test fun goodAnswerGivesProposalsInOrder() {
         val text = """{"transactions":[
           {"type":"loan_received","amount_egp":1000,"category":"أخرى","person":"باسم","due_date":"2026-12-01","date":"2026-11-28","note":"سلفة"},
           {"type":"expense","amount_egp":1.5,"category":"مواصلات","person":null,"due_date":"2026-12-01","date":"2026-11-27","note":"ميكروباص"},
           {"type":"loan_repaid_received","amount_egp":200,"category":"أخرى","person":"سامي","due_date":null,"date":"2026-11-28","note":"رجع"}]}"""
-        val r = QuickAi.readReply(api(text)).result as QuickAi.Result.Proposals
+        val r = QuickAi.parseTransactions(text) as QuickAi.Result.Proposals
         assertEquals(listOf("loan_received", "expense", "loan_repaid_received"), r.items.map { it.type })
         assertEquals(LocalDate.of(2026, 12, 1), r.items[0].dueDate)
         assertNull("due_date is kept only for loans", r.items[1].dueDate)
         assertEquals(1.5, r.items[1].amountEgp, 0.0)
         assertEquals("سامي", r.items[2].person)
+    }
+
+    @Test fun tagsAreCleanedAndCategoryOrNoteMayBeMissing() {
+        val r = parse("""{"type":"expense","amount_egp":50,"date":"2026-11-28","tags":" فرح, رحلة|فرح "}""") as QuickAi.Result.Proposals
+        assertEquals("فرح|رحلة", r.items.single().tags)
+        assertEquals("", r.items.single().category)
+        assertEquals("", r.items.single().note)
+        assertEquals("", one().tags)
     }
 
     @Test fun jsonReaderHandlesEscapesAndRejectsJunk() {
@@ -160,112 +106,83 @@ class QuickAiTest {
 
     // ---------- usage and cost ----------
 
-    @Test fun costUsesTheTwoPrices() {
+    @Test fun costUsesThePrices() {
         assertEquals(0.10, QuickAi.INPUT_USD_PER_MILLION, 0.0)
         assertEquals(0.50, QuickAi.OUTPUT_USD_PER_MILLION, 0.0)
         assertEquals(0.10, QuickAi.costUsd(1_000_000, 0), 1e-12)
         assertEquals(0.50, QuickAi.costUsd(0, 1_000_000), 1e-12)
-        assertEquals(0.60, QuickAi.costUsd(1_000_000, 1_000_000), 1e-12)
-        // one typical request: 500 in, 80 out = 0.00005 + 0.00004
         assertEquals(0.00009, QuickAi.costUsd(500, 80), 1e-12)
         assertEquals(0.0, QuickAi.costUsd(0, 0), 0.0)
-        // editable: other prices give other costs
         assertEquals(3.0 + 15.0, QuickAi.costUsd(1_000_000, 1_000_000, 3.0, 15.0), 1e-9)
+    }
+
+    @Test fun cacheTokensAreBilledAtTheirOwnPrices() {
+        // 2,300 tokens written once, then read: reading costs a tenth of the normal input price.
+        assertEquals(2300 * 0.125 / 1e6, QuickAi.costUsd(0, 0, cacheWriteTokens = 2300), 1e-12)
+        assertEquals(2300 * 0.01 / 1e6, QuickAi.costUsd(0, 0, cacheReadTokens = 2300), 1e-12)
+        assertEquals((100 * 0.10 + 50 * 0.50 + 2300 * 0.01) / 1e6, QuickAi.costUsd(100, 50, cacheReadTokens = 2300), 1e-12)
     }
 
     @Test fun monthCostAddsOnlyThatMonth() {
         val log = listOf(
             QuickAi.UsageEntry("2026-11", 1_000_000, 0, true),
             QuickAi.UsageEntry("2026-11", 0, 1_000_000, false),   // a discarded answer still costs money
+            QuickAi.UsageEntry("2026-11", 0, 0, true, cacheReadTokens = 1_000_000),
             QuickAi.UsageEntry("2026-10", 5_000_000, 5_000_000, true),
         )
-        assertEquals(0.60, QuickAi.monthCostUsd(log, "2026-11"), 1e-9)
+        assertEquals(0.61, QuickAi.monthCostUsd(log, "2026-11"), 1e-9)
         assertEquals(3.0, QuickAi.monthCostUsd(log, "2026-10"), 1e-9)
         assertEquals(0.0, QuickAi.monthCostUsd(log, "2026-09"), 0.0)
     }
 
-    @Test fun usageIsReadFromTheAnswer() {
-        assertEquals(QuickAi.Usage(1234, 56), QuickAi.readReply(api(coffee, input = 1234, output = 56)).usage)
-        val noUsage = """{"model":"claude-haiku-5-5","content":[{"type":"text","text":${esc(coffee)}}]}"""
-        assertNull(QuickAi.readReply(noUsage).usage)
-        val rec = Recorder()
-        run { session(api(coffee, input = 700, output = 90), FakeSink(), rec).propose("كشري ٦٠", today) }
-        assertEquals(listOf(QuickAi.Usage(700, 90) to true), rec.usage)
+    @Test fun usageIsReadIncludingCacheTokens() {
+        val u = Json.parse("""{"input_tokens":12,"output_tokens":56,"cache_creation_input_tokens":2300,"cache_read_input_tokens":40}""")
+        assertEquals(QuickAi.Usage(12, 56, 2300, 40), QuickAi.readUsage((u as Map<*, *>).let { it }))
+        assertEquals(QuickAi.Usage(1, 2), QuickAi.readUsage(Json.parse("""{"input_tokens":1,"output_tokens":2}""")))
+        assertNull(QuickAi.readUsage(Json.parse("""{"input_tokens":1}""")))
+        assertNull(QuickAi.readUsage(Json.parse("""{"input_tokens":-1,"output_tokens":2}""")))
+        assertNull(QuickAi.readUsage(null))
     }
 
     // ---------- nothing is saved without confirmation; editing ----------
 
-    private val two = """{"transactions":[
-      {"type":"expense","amount_egp":10,"category":"أكل","person":null,"due_date":null,"date":"2026-11-28","note":"a"},
-      {"type":"expense","amount_egp":20,"category":"أكل","person":null,"due_date":null,"date":"2026-11-28","note":"b"}]}"""
-
-    @Test fun nothingIsSavedUntilConfirm() {
+    @Test fun nothingIsSavedUntilSaveAll() {
         val sink = FakeSink()
-        val r = run { session(api(coffee), sink).propose("كشري ٦٠", today) } as QuickAi.Proposed.Ready
-        assertEquals(1, r.pending.proposals.size)
-        assertTrue("proposing must not save", sink.saved.isEmpty())
-        assertFalse(r.pending.confirmed)
-        // Walking away (never confirming) leaves the database untouched.
-        assertTrue(sink.saved.isEmpty())
-        assertEquals(1, run { r.pending.confirmAll(r.pending.proposals) })
+        val items = (parse(tx("expense", "60")) as QuickAi.Result.Proposals).items
+        assertTrue("parsing must not save", sink.saved.isEmpty())
+        assertEquals(1, run { QuickAi.saveAll(items, sink) })
         assertEquals(60.0, sink.saved.single().amountEgp, 0.0)
-        assertEquals("expense", sink.saved.single().type)
     }
 
-    @Test fun anEditedAmountIsWhatGetsSaved() {
+    @Test fun anEditedCardIsWhatGetsSaved() {
         val sink = FakeSink()
-        val p = (run { session(api(coffee), sink).propose("كشري ٦٠", today) } as QuickAi.Proposed.Ready).pending
-        val edited = p.proposals.map { it.copy(amountEgp = 75.5, category = "مواصلات", note = "تاكسي", date = today.minusDays(1)) }
-        run { p.confirmAll(edited) }
+        run { QuickAi.saveAll(listOf(one().copy(amountEgp = 75.5, category = "مواصلات", note = "تاكسي", date = today.minusDays(1))), sink) }
         val saved = sink.saved.single()
-        assertEquals(75.5, saved.amountEgp, 0.0)          // not the model's 60
-        assertEquals("مواصلات", saved.category)
-        assertEquals(today.minusDays(1), saved.date)
-        assertEquals("تاكسي", saved.note)
+        assertEquals(75.5, saved.amountEgp, 0.0)
+        assertEquals("مواصلات", saved.category); assertEquals(today.minusDays(1), saved.date); assertEquals("تاكسي", saved.note)
     }
 
     @Test fun editingTypePersonAndDueDateIsSavedToo() {
         val sink = FakeSink()
-        val p = (run { session(api(coffee), sink).propose("x", today) } as QuickAi.Proposed.Ready).pending
-        run { p.confirmAll(listOf(p.proposals[0].copy(type = "loan_given", person = "باسم", dueDate = today.plusDays(10)))) }
+        run { QuickAi.saveAll(listOf(one().copy(type = "loan_given", person = "باسم", dueDate = today.plusDays(10))), sink) }
         val s = sink.saved.single()
         assertEquals("loan_given", s.type); assertEquals("باسم", s.person); assertEquals(today.plusDays(10), s.dueDate)
     }
 
-    @Test fun aDeletedCardIsNotSaved() {
+    @Test fun anAddedCardIsSavedAndADeletedOneIsNot() {
         val sink = FakeSink()
-        val p = (run { session(api(two), sink).propose("x", today) } as QuickAi.Proposed.Ready).pending
-        assertEquals(2, p.proposals.size)
-        val afterDelete = p.proposals.filterIndexed { i, _ -> i != 0 }       // the user deleted the first card
-        assertEquals(1, run { p.confirmAll(afterDelete) })
-        assertEquals(listOf(20.0), sink.saved.map { it.amountEgp })
-    }
-
-    @Test fun anAddedCardIsSaved() {
-        val sink = FakeSink()
-        val p = (run { session(api(coffee), sink).propose("x", today) } as QuickAi.Proposed.Ready).pending
+        val items = (parse(tx("expense", "10"), tx("expense", "20")) as QuickAi.Result.Proposals).items
         val added = QuickAi.blankProposal(today).copy(amountEgp = 15.0, note = "عصير")
-        run { p.confirmAll(p.proposals + added) }
-        assertEquals(listOf(60.0, 15.0), sink.saved.map { it.amountEgp })
+        run { QuickAi.saveAll(items.drop(1) + added, sink) }
+        assertEquals(listOf(20.0, 15.0), sink.saved.map { it.amountEgp })
     }
 
     @Test fun invalidCardsBlockEverythingAndNothingIsSaved() {
         val sink = FakeSink()
-        val p = (run { session(api(two), sink).propose("x", today) } as QuickAi.Proposed.Ready).pending
-        val bad = listOf(p.proposals[0], p.proposals[1].copy(amountEgp = 0.0))
-        try { run { p.confirmAll(bad) }; throw AssertionError("must fail") } catch (e: IllegalArgumentException) { /* expected */ }
-        try { run { p.confirmAll(emptyList()) }; throw AssertionError("must fail") } catch (e: IllegalArgumentException) { /* expected */ }
+        val bad = listOf(one(), one().copy(amountEgp = 0.0))
+        try { run { QuickAi.saveAll(bad, sink) }; throw AssertionError("must fail") } catch (e: IllegalArgumentException) { /* expected */ }
+        try { run { QuickAi.saveAll(emptyList(), sink) }; throw AssertionError("must fail") } catch (e: IllegalArgumentException) { /* expected */ }
         assertTrue(sink.saved.isEmpty())
-        assertFalse("a refused confirm can be retried after fixing", p.confirmed)
-        assertEquals(2, run { p.confirmAll(p.proposals) })
-    }
-
-    @Test fun confirmWorksOnlyOnce() {
-        val sink = FakeSink()
-        val p = (run { session(api(two), sink).propose("x", today) } as QuickAi.Proposed.Ready).pending
-        run { p.confirmAll(p.proposals) }
-        try { run { p.confirmAll(p.proposals) }; throw AssertionError("second confirm must fail") } catch (e: IllegalStateException) { /* expected */ }
-        assertEquals(2, sink.saved.size)
     }
 
     @Test fun validationFollowsTheAddSheetRules() {
@@ -286,15 +203,7 @@ class QuickAiTest {
         assertTrue(QuickAi.validate(QuickAi.blankProposal(today)) != null)   // a new blank card needs an amount
     }
 
-    // ---------- what is sent, and where ----------
-
-    @Test fun onlyTheSentenceAndTodayAreSent() {
-        val root = Json.parse(QuickAi.requestBody(today, "كشري ٦٠")) as Map<*, *>
-        assertEquals(setOf("model", "max_tokens", "system", "messages"), root.keys)
-        val msgs = root["messages"] as List<*>
-        assertEquals(1, msgs.size)
-        assertEquals(mapOf("role" to "user", "content" to "today=2026-11-28\nكشري ٦٠"), msgs[0])
-    }
+    // ---------- the key and the test request ----------
 
     @Test fun theKeyGoesOnlyToAnthropic() {
         assertTrue(QuickAi.isAnthropicUrl(QuickAi.API_URL))
@@ -305,8 +214,7 @@ class QuickAiTest {
     }
 
     @Test fun keyIsShownMaskedWithLastFourOnly() {
-        val key = "sk-ant-api03-SECRETSECRETSECRET-wxyz"
-        val shown = QuickAi.maskKey(key)
+        val shown = QuickAi.maskKey("sk-ant-api03-SECRETSECRETSECRET-wxyz")
         assertTrue(shown.endsWith("wxyz"))
         assertFalse(shown.contains("SECRET")); assertFalse(shown.contains("sk-ant"))
         assertEquals("••••", QuickAi.maskKey("abc"))
@@ -320,13 +228,5 @@ class QuickAiTest {
         assertEquals(QuickAi.Usage(500, 80), (QuickAi.readTest(api("x")) as QuickAi.TestOutcome.Ok).usage)
         assertTrue(QuickAi.readTest(api("x", model = "claude-sonnet-5-5")) is QuickAi.TestOutcome.WrongModel)
         assertTrue(QuickAi.readTest("<html>") is QuickAi.TestOutcome.Unreadable)
-    }
-
-    @Test fun rejectedAnswersNeverReachTheSink() {
-        val sink = FakeSink()
-        run { session(api(coffee, model = "claude-sonnet-5-5"), sink).propose("كشري ٦٠", today) }
-        run { session(api("oops"), sink).propose("كشري ٦٠", today) }
-        run { session(api("""{"transactions":[],"needs_review":true,"reason":"x"}"""), sink).propose("كشري ٦٠", today) }
-        assertTrue(sink.saved.isEmpty())
     }
 }

@@ -151,7 +151,7 @@ fun WeekCard(repo: Repo, s: HomeState) {
         if (w.spent > 0) {
             val saved = app.pocketta.ai.AiWeeklyStore.ensure(context, repo, s, w, generate = false)
             if (saved != null) ai = saved
-            else if (app.pocketta.ai.AiConfig(context).key().isNotBlank() && s.prefs.weeklyAiOn) {
+            else if (app.pocketta.ai.AiKey.has(context) && s.prefs.weeklyAiOn) {
                 busy = true
                 ai = app.pocketta.ai.AiWeeklyStore.ensure(context, repo, s, w)
                 busy = false
@@ -188,7 +188,7 @@ fun WeekCard(repo: Repo, s: HomeState) {
             Text(first, style = MaterialTheme.typography.bodyMedium)
             Text(second, style = MaterialTheme.typography.bodyMedium)
             Text("💡 " + app.pocketta.core.Streak.weeklyTip(d.spent, d.previous, d.topCategory, s.budget.flexLeft, s.budget.daysLeft), fontWeight = FontWeight.Medium)
-            if (app.pocketta.ai.AiConfig(context).key().isBlank()) {
+            if (!app.pocketta.ai.AiKey.has(context)) {
                 Text("Add your own key in Miqrish to get this written for you every Friday.", style = MaterialTheme.typography.bodySmall)
             }
         }
