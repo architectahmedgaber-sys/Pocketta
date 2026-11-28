@@ -60,7 +60,7 @@ fun RisesCard(d: PlanData) {
 fun WealthCard(repo: Repo, nav: Nav, prefs: Prefs) {
     val version by repo.version.collectAsState()
     var w by remember { mutableStateOf<WealthView?>(null) }
-    LaunchedEffect(version) { w = repo.wealth(); repo.recordWealth() }
+    LaunchedEffect(version) { w = repo.wealth() }
     val v = w ?: return
     SectionCard(onClick = { nav.open(Route.Wealth) }) {
         Label("Everything I own")
@@ -93,6 +93,7 @@ fun WealthScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 Big(Money.short(v.total) + " " + cur, size = 32)
                 Gap(8)
                 WLine("Money I have", Money.short(v.cash) + " " + cur)
+                if (v.piggyHeld > 0) WLine("In my piggy bank", Money.short(v.piggyHeld) + " " + cur)
                 if (v.salaryComing > 0) WLine("Salary still coming (not counted above)", Money.short(v.salaryComing) + " " + cur)
                 if (v.cash < 0) Text("Your money is below zero because Pocketta only counts what you typed. Tap Change my balance and type what you really have.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 androidx.compose.material3.OutlinedButton(onClick = { editBalance = true }) { Text("Change my balance") }
@@ -110,7 +111,7 @@ fun WealthScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 Label("Over time")
                 Gap(6)
                 if (v.history.size < 2) {
-                    Text("Come back in a few days. Pocketta saves your total once a day and draws the line here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Nothing to draw yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     Sparkline(v.history.map { it.total })
                     Gap(8)

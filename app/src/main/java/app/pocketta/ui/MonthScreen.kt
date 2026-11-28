@@ -324,7 +324,7 @@ fun dayTitle(d: LocalDate, today: LocalDate): String = when (d) {
 
 @Composable
 fun TxnRow(t: Txn, categories: List<app.pocketta.data.Category>, onClick: () -> Unit) {
-    val title = (if (t.source == Source.PIGGY) "🐷 " else "") + t.note.ifBlank { categories.firstOrNull { it.id == t.categoryId }?.name ?: if (t.type == TxType.TRANSFER) "Transfer" else "—" }
+    val title = (if (t.source == Source.PIGGY) (if (t.sourceId == Source.GOLD_BUCKET) "🪙 " else "🐷 ") else "") + t.note.ifBlank { categories.firstOrNull { it.id == t.categoryId }?.name ?: if (t.type == TxType.TRANSFER) "Transfer" else "—" }
     val sub = when (t.type) {
         TxType.TRANSFER -> "Transfer"
         else -> categoryLabel(categories, t.categoryId) + t.tagList.joinToString("") { " · #$it" } +

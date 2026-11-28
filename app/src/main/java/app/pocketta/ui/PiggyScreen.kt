@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.pocketta.core.Gold
 import app.pocketta.core.Money
 import app.pocketta.core.Piggy
 import app.pocketta.data.Prefs
@@ -55,6 +56,14 @@ fun PiggyScreen(repo: Repo, nav: Nav, prefs: Prefs) {
     var autoText by remember { mutableStateOf("") }
     var pctText by remember { mutableStateOf("") }
     var targetText by remember { mutableStateOf("") }
+    var goldDialog by remember { mutableStateOf<Int?>(null) } // 1 = bought gold, -1 = sold gold
+    var gKarat by remember { mutableStateOf("21") }
+    var gGrams by remember { mutableStateOf("") }
+    var gPrice by remember { mutableStateOf("") }
+    var gFromBalance by remember { mutableStateOf(true) }
+    var gError by remember { mutableStateOf(false) }
+    val goldSummary = Gold.summary(prefs.goldBuys, prefs.gold)
+    val goldGramsAll = prefs.goldBuys.sumOf { it.grams }
 
     Scaffold(topBar = { BackBar("Piggy bank", { nav.back() }) }) { pad ->
         Column(
@@ -80,6 +89,34 @@ fun PiggyScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                         onClick = { text = ""; dialog = -1 }, modifier = Modifier.weight(1f), enabled = total > 0,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = on),
                     ) { Text("Take out") }
+                }
+            }
+            SectionCard {
+                Label("My gold")
+                Gap(4)
+                if (prefs.goldBuys.isEmpty()) {
+                    Text("No gold yet. Tap Bought gold when you buy some, and the money comes out of your balance.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    Text(Money.fmt(goldGramsAll) + " g", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.titleLarge)
+                    if (goldSummary != null) {
+                        val up = goldSummary.profit >= 0
+                        Text("Worth " + Money.short(goldSummary.value) + " " + cur + " today · Paid " + Money.short(goldSummary.cost), style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            (if (up) "Profit " else "Loss ") + Money.short(kotlin.math.abs(goldSummary.profit)) + " " + cur,
+                            color = if (up) Good else MaterialTheme.colorScheme.error, fontWeight = FontWeight.Medium,
+                        )
+                    } else {
+                        Text("Today's gold price isn't downloaded yet.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    for (k in listOf("24", "21", "18")) {
+                        val g = Gold.gramsOf(prefs.goldBuys, k)
+                        if (g > 0) Text("Karat $k · " + Money.fmt(g) + " g", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Gap(8)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = { gGrams = ""; gPrice = prefs.gold[gKarat]?.let { numText(Math.round(it * 100) / 100.0) } ?: ""; gFromBalance = true; gError = false; goldDialog = 1 }, modifier = Modifier.weight(1f)) { Text("Bought gold") }
+                    OutlinedButton(onClick = { gGrams = ""; gPrice = prefs.gold[gKarat]?.let { numText(Math.round(it * 100) / 100.0) } ?: ""; gError = false; goldDialog = -1 }, modifier = Modifier.weight(1f), enabled = goldGramsAll > 0) { Text("Sold gold") }
                 }
             }
             if (cover != null) {
@@ -221,6 +258,43 @@ fun PiggyScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 }) { Text("Save") }
             },
             dismissButton = { TextButton(onClick = { editTarget = false }) { Text("Cancel") } },
+        )
+    }
+
+    val gMode = goldDialog
+    if (gMode != null) {
+        val gg = parseNumber(gGrams) ?: 0.0
+        val gp = parseNumber(gPrice) ?: 0.0
+        AlertDialog(
+            onDismissRequest = { goldDialog = null },
+            title = { Text(if (gMode > 0) "Bought gold" else "Sold gold") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Choices(listOf("24", "21", "18"), gKarat, { "Karat $it" }, { gKarat = it; gPrice = prefs.gold[it]?.let { p -> numText(Math.round(p * 100) / 100.0) } ?: gPrice; gError = false })
+                    NumberField("Grams", gGrams, { gGrams = it; gError = false })
+                    NumberField(if (gMode > 0) "Price per gram" else "Sold at, per gram", gPrice, { gPrice = it }, suffix = cur)
+                    if (gg > 0 && gp > 0) Text("Total " + Money.short(gg * gp) + " " + cur, fontWeight = FontWeight.Medium)
+                    if (gMode > 0) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("Take it from my balance", Modifier.weight(1f))
+                            androidx.compose.material3.Switch(checked = gFromBalance, onCheckedChange = { gFromBalance = it })
+                        }
+                        if (!gFromBalance) Text("Only writes the gold down. Use this for a gift or gold you already had.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text("You have " + Money.fmt(Gold.gramsOf(prefs.goldBuys, gKarat)) + " g of karat " + gKarat + ". The money is added to your balance.", style = MaterialTheme.typography.bodySmall)
+                        if (gError) Text("You don't have that many grams of this karat.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = gg > 0 && gp > 0, onClick = {
+                    scope.launch {
+                        val ok = if (gMode > 0) repo.buyGold(gKarat, gg, gp, gFromBalance) else repo.sellGold(gKarat, gg, gp)
+                        if (ok) goldDialog = null else gError = true
+                    }
+                }) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { goldDialog = null }) { Text("Cancel") } },
         )
     }
 

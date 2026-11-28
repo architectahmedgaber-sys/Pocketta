@@ -22,6 +22,8 @@ object Source {
     /** Money put into the piggy bank (an expense that is saved, not spent) and money taken back out (income). */
     const val PIGGY = "PIGGY"
     const val PIGGYOUT = "PIGGYOUT"
+    /** A PIGGY / PIGGYOUT record with this sourceId is gold bought or sold: saved like the piggy bank, but it never touches the piggy bank's own total. */
+    const val GOLD_BUCKET = -2L
 }
 
 @Entity(tableName = "wallets")

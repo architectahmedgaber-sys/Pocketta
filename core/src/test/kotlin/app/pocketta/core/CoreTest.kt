@@ -187,6 +187,31 @@ class CoreTest {
         assertTrue(Circles.status(done, true, LocalDate.of(2027, 9, 1)).finished)
     }
 
+    @Test fun wealthDerivedFromTheAccount() {
+        // Opening 1000. Day 98: +500. Day 99: -200. Day 105 is in the future and must never show.
+        val moves = listOf(98L to 500.0, 99L to -200.0, 105L to -9000.0)
+        val h = WealthLog.derive(1000.0, moves, today = 100, days = 3)
+        assertEquals(listOf(97L, 98L, 99L, 100L), h.map { it.epochDay })
+        assertEquals(listOf(1000.0, 1500.0, 1300.0, 1300.0), h.map { it.total })
+        // Fixing the balance by hand changes the opening: the whole line moves, nothing jumps.
+        val fixed = WealthLog.derive(1000.0 + 200.0, moves, today = 100, days = 3)
+        assertEquals(h.map { it.total + 200.0 }, fixed.map { it.total })
+        assertEquals(h.last().total - h.first().total, fixed.last().total - fixed.first().total, 0.001)
+    }
+
+    @Test fun goldSellTakesOldestFirst() {
+        val list = listOf(GoldBuy("21", 10.0, 3000.0, 50), GoldBuy("24", 5.0, 3500.0, 60), GoldBuy("21", 4.0, 3200.0, 40))
+        assertEquals(14.0, Gold.gramsOf(list, "21"), 0.001)
+        val (rest, cost) = Gold.sell(list, "21", 6.0)!!
+        // 4 g from day 40 at 3200 and 2 g from day 50 at 3000
+        assertEquals(4 * 3200.0 + 2 * 3000.0, cost, 0.001)
+        assertEquals(8.0, Gold.gramsOf(rest, "21"), 0.001)
+        assertEquals(5.0, Gold.gramsOf(rest, "24"), 0.001)
+        assertNull(Gold.sell(list, "21", 14.5))
+        assertNull(Gold.sell(list, "18", 1.0))
+        assertEquals(0, Gold.sell(list, "21", 14.0)!!.first.count { it.karat == "21" })
+    }
+
     @Test fun wealthLog() {
         val a = WealthLog.record(emptyList(), 100, 5000.0)
         val b = WealthLog.record(a, 130, 6500.0)

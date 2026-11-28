@@ -278,6 +278,21 @@ export function goldSummary(buys, prices) {
   const grams = p.reduce((a, b) => a + b.grams, 0), cost = p.reduce((a, b) => a + b.grams * b.price, 0), value = p.reduce((a, b) => a + b.grams * prices[b.karat], 0);
   return { grams, cost, value, profit: value - cost, percent: cost > 0 ? (value - cost) / cost * 100 : 0 };
 }
+/** Grams of [karat] held. */
+export const goldGramsOf = (buys, karat) => buys.filter((b) => b.karat === karat).reduce((a, b) => a + b.grams, 0);
+/** Takes [grams] of [karat] out of the purchases, oldest first: { buys, cost } (cost = what that gold had cost), or null when you hold less. */
+export function goldSell(buys, karat, grams) {
+  if (!(grams > 0) || goldGramsOf(buys, karat) < grams - 1e-9) return null;
+  const out = buys.map((b) => ({ ...b }));
+  let left = grams, cost = 0;
+  const order = out.map((b, i) => i).filter((i) => out[i].karat === karat).sort((a, b) => (out[a].day || 0) - (out[b].day || 0));
+  for (const i of order) {
+    if (left <= 1e-9) break;
+    const take = Math.min(left, out[i].grams);
+    cost += take * out[i].price; left -= take; out[i].grams -= take;
+  }
+  return { buys: out.filter((b) => b.grams > 1e-9), cost };
+}
 /** Whole pounds worth moving into the goal at month end (never more than the goal still needs); 0 = do not suggest. */
 export function suggestMove(left, goalAmount, goalSaved, minimum = 50) {
   if (!(goalAmount > 0) || goalSaved >= goalAmount) return 0;
@@ -364,6 +379,20 @@ export function weekSentences(spent, pct, topCategory, daysUnder, currency) {
 
 // ---------- Wealth over time ----------
 
+/**
+ * The total for each of the last [days] days, worked out from the account: [opening] plus every move up to that day.
+ * moves = [[day, change], ...]. Moves after [today] never count, so what has not happened yet cannot show up. Returns [[day, total], ...].
+ */
+export function wealthDerive(opening, moves, today, days = 90) {
+  const sorted = [...moves].sort((a, b) => a[0] - b[0]);
+  let i = 0, running = opening;
+  const out = [];
+  for (let d = today - days; d <= today; d++) {
+    while (i < sorted.length && sorted[i][0] <= d) { running += sorted[i][1]; i++; }
+    out.push([d, Math.round(running * 100) / 100]);
+  }
+  return out;
+}
 /** history = [[epochDay, total], ...]. Adds today's total (replacing today's) and keeps the newest [max]. */
 export function recordWealth(history, day, total, max = 400) {
   return [...history.filter((p) => p[0] !== day), [day, Math.round(total * 100) / 100]].sort((a, b) => a[0] - b[0]).slice(-max);
