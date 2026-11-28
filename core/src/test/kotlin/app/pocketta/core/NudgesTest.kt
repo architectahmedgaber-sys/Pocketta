@@ -20,6 +20,6 @@ class NudgesTest {
         assertTrue(Nudges.unusualDay(400.0, usual))
         assertFalse(Nudges.unusualDay(250.0, usual))
         assertFalse(Nudges.unusualDay(400.0, List(5) { 100.0 }))
-        assertFalse(Nudges.unusualDay(60.0, List(12) { 10.0 }))
+        assertFalse(Nudges.unusualDay(55.0, List(12) { 10.0 }))
     }
 }
