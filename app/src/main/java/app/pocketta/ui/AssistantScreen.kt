@@ -362,7 +362,7 @@ private fun MiqrishSettings(store: QuickAiStore, cfg: AiConfig, repo: Repo, week
                 Gap(6)
                 var gv by remember { mutableStateOf(cfg.googleVoice) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("استخدم خدمة جوجل لو الموبايل مش بيفهم الكلام لوحده (الصوت بيروح لجوجل)", Modifier.weight(1f))
+                    Text("استخدم خدمة جوجل للصوت (أدق في العربي، والصوت بيروح لجوجل). لو قفلته بيستخدم الموبايل بس.", Modifier.weight(1f))
                     Switch(checked = gv, onCheckedChange = { gv = it; cfg.googleVoice = it })
                 }
             }

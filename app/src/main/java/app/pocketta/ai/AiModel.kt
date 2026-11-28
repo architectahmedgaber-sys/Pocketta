@@ -28,9 +28,9 @@ class AiConfig(context: Context) {
 
     // ---------- Settings that only Miqrish uses ----------
 
-    /** Allow Google's online speech service when the phone cannot recognise speech by itself. Off by default: the audio goes to Google. */
+    /** Use Google's online speech service for the microphone (the audio goes to Google). On by default because it understands Arabic much better; switch it off to use only the phone's own recognition. */
     var googleVoice: Boolean
-        get() = sp.getBoolean("google_voice", false)
+        get() = sp.getBoolean("google_voice", true)
         set(v) { sp.edit().putBoolean("google_voice", v).apply() }
 
     /** The evening nudges (all computed on the phone, no AI call). Each one has its own switch; all on by default. */
