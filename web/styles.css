@@ -505,3 +505,7 @@ p { margin: 0; }
 .hero-stat b.warn { color: #f2b8a8; }
 .mini3.two { grid-template-columns: repeat(2, 1fr); }
 .fc-chart { width: 100%; height: auto; margin-top: 6px; }
+
+.emoji-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.emoji-pick { width: 42px; height: 42px; border-radius: 12px; border: 0; font-size: 22px; background: var(--surface-container, rgba(127,127,127,.12)); cursor: pointer; }
+.emoji-pick.on { background: var(--primary-container, rgba(23,73,58,.25)); }
