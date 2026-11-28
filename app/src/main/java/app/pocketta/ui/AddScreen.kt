@@ -515,7 +515,7 @@ private fun CategoryGrid(items: List<Category>, selected: Long?, onPick: (Catego
                         .clickable { onPick(c) }.padding(vertical = 10.dp, horizontal = 4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(Emoji.of(c.name) ?: c.name.take(1).uppercase(), fontSize = 24.sp)
+                    Text(Emoji.of(c.name) ?: Emoji.initial(c.name), fontSize = 24.sp)
                     Text(
                         c.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         fontWeight = if (on) FontWeight.Medium else FontWeight.Normal,

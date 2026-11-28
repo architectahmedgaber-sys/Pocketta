@@ -15,6 +15,7 @@ import app.pocketta.core.Money
 import app.pocketta.core.BudgetInput
 import app.pocketta.core.BudgetResult
 import app.pocketta.core.Circle
+import app.pocketta.ui.Emoji
 import app.pocketta.core.Cycle
 import app.pocketta.core.CycleMath
 import app.pocketta.core.Frequency
@@ -40,6 +41,7 @@ import app.pocketta.core.PlanLoan
 import app.pocketta.core.PlanMonth
 import app.pocketta.core.MonthPlanner
 import app.pocketta.core.Ym
+import app.pocketta.core.MonthValues
 import app.pocketta.core.WealthLog
 import app.pocketta.core.WealthPoint
 import app.pocketta.core.Recurrence
@@ -155,8 +157,12 @@ class Repo private constructor(private val app: Context) {
     fun prefsFlow(): Flow<Prefs> = dao.settingsFlow().map { Prefs.from(it) }
     suspend fun prefs(): Prefs = Prefs.from(dao.settings())
 
+    /** Hands the user's own category icons to the screens that draw them. */
+    suspend fun refreshEmoji() { Emoji.setCustom(dao.categories().filter { !it.archived }.map { it.name to it.emoji }) }
+
     fun changed() {
         _version.value = _version.value + 1
+        scope.launch { runCatching { refreshEmoji() } }
         scope.launch { runCatching { Widgets.updateAll(app) } }
     }
 
@@ -265,7 +271,7 @@ class Repo private constructor(private val app: Context) {
             Source.INSTALLMENT -> dao.installment(t.sourceId)?.let { dao.updateInstallment(it.copy(paid = (it.paid - 1).coerceAtLeast(0))) }
             Source.CIRCLE -> dao.circle(t.sourceId)?.let {
                 if (t.type == TxType.INCOME) dao.updateCircle(it.copy(payoutReceived = false))
-                else dao.updateCircle(it.copy(paid = (it.paid - 1).coerceAtLeast(0)))
+                else dao.updateCircle(it.copy(paid = it.asCircle().let { c -> (it.paid - 1).let { n -> if (n == c.skip && n > 0) n - 1 else n } }.coerceAtLeast(0)))
             }
             Source.PIGGY -> piggyApply(t.sourceId, -t.base)
             Source.PIGGYOUT -> piggyApply(t.sourceId, t.base)
@@ -397,12 +403,25 @@ class Repo private constructor(private val app: Context) {
 
     // ---------- Circles ----------
 
-    suspend fun saveCircle(c: CircleEntity) { if (c.id == 0L) dao.insertCircle(c) else dao.updateCircle(c); changed() }
+    private fun CircleEntity.asCircle() = Circle(share, months, myTurn, paid, LocalDate.ofEpochDay(firstDue))
+
+    /** The share of my own turn month is never paid, so the paid count steps over it. */
+    private fun CircleEntity.skipped(): CircleEntity { val n = asCircle().skipTurn(); return if (n != paid) copy(paid = n) else this }
+
+    suspend fun saveCircle(c: CircleEntity) { val x = c.skipped(); if (x.id == 0L) dao.insertCircle(x) else dao.updateCircle(x); changed() }
+
+    /** Old gam'eyas: moves the paid count past the turn month when it was sitting on it. */
+    suspend fun skipCircleTurns() {
+        var any = false
+        for (c in dao.circles()) { val x = c.skipped(); if (x !== c) { dao.updateCircle(x); any = true } }
+        if (any) changed()
+    }
     suspend fun deleteCircle(c: CircleEntity) { dao.deleteCircle(c); changed() }
 
     /** Recorded on the day the share was due when that day has passed, so an old gam'eya's shares land in their own months, not today. */
-    suspend fun payCircle(c: CircleEntity, dayOrNull: LocalDate? = null) {
-        if (c.paid >= c.months) return
+    suspend fun payCircle(c0: CircleEntity, dayOrNull: LocalDate? = null) {
+        val c = c0.skipped()
+        if (c.paid >= c.months) { if (c !== c0) { dao.updateCircle(c); changed() }; return }
         val p = prefs()
         val today = LocalDate.now()
         val due = Circle(c.share, c.months, c.myTurn, c.paid, LocalDate.ofEpochDay(c.firstDue)).plan.dueOf(c.paid)
@@ -414,7 +433,7 @@ class Repo private constructor(private val app: Context) {
                 epochDay = day.toEpochDay(), source = Source.CIRCLE, sourceId = c.id,
             )
         )
-        dao.updateCircle(c.copy(paid = c.paid + 1))
+        dao.updateCircle(c.copy(paid = c.paid + 1).skipped())
         changed()
     }
 
@@ -427,12 +446,12 @@ class Repo private constructor(private val app: Context) {
         val day = dayOrNull ?: if (payDay.isBefore(today)) payDay else today
         dao.insertTxn(
             Txn(
-                type = TxType.INCOME, amount = c.share * c.months, walletId = c.walletId ?: defaultWallet(p),
+                type = TxType.INCOME, amount = c.asCircle().payout, walletId = c.walletId ?: defaultWallet(p),
                 categoryId = categoryNamed("Gam'eya payout", TxType.INCOME), note = "${c.name} payout",
                 epochDay = day.toEpochDay(), source = Source.CIRCLE, sourceId = c.id,
             )
         )
-        dao.updateCircle(c.copy(payoutReceived = true))
+        dao.updateCircle(c.copy(payoutReceived = true).skipped())
         changed()
     }
 
@@ -568,18 +587,48 @@ class Repo private constructor(private val app: Context) {
         return listOf(m, m.plusMonths(1)).map { CycleMath.startIn(it, day) }.firstOrNull { cycle.contains(it) }
     }
 
+    /** The salary for the month of [d]: the latest planned change at or before it, else the normal salary. */
+    fun salaryFor(p: Prefs, d: LocalDate): Double = MonthValues.stepAt(p.salarySteps, Ym.of(d)) ?: p.salary
+
+    /** The month (as [Ym]) the current salary belongs to. */
+    fun salaryYm(p: Prefs, today: LocalDate = LocalDate.now()): Int {
+        val cycle = CycleMath.cycleFor(today, p.cycleStart)
+        return Ym.of(salaryDateIn(cycle, p.salaryDay) ?: today)
+    }
+
+    /**
+     * The one place the salary changes. From this month (or earlier): the normal salary becomes [amount] and the salary already
+     * recorded this month is corrected, so it is not counted twice. From a later month: the salary changes then and nothing else moves.
+     */
+    suspend fun changeSalary(amount: Double, fromYm: Int) {
+        val p = prefs()
+        val cur = salaryYm(p)
+        if (fromYm <= cur) {
+            set("salary", amount)
+            set("salarySteps", MonthValues.format(p.salarySteps.filterKeys { it > cur }))
+            val cycle = CycleMath.cycleFor(LocalDate.now(), p.cycleStart)
+            dao.txns(cycle.start.toEpochDay(), cycle.nextStart.toEpochDay()).firstOrNull { it.source == Source.SALARY }?.let { t ->
+                if (Math.abs(t.amount - amount) > 0.004) { dao.updateTxn(t.copy(amount = amount)); changed() }
+            }
+        } else {
+            set("salarySteps", MonthValues.format(p.salarySteps + (fromYm to amount)))
+        }
+        ensureSalary()
+    }
+
     /** Records this month's salary on its day, once per cycle. */
     suspend fun ensureSalary(today: LocalDate = LocalDate.now()) {
         val p = prefs()
-        if (p.salary <= 0) return
         val cycle = CycleMath.cycleFor(today, p.cycleStart)
         val d = salaryDateIn(cycle, p.salaryDay) ?: return
+        val salary = salaryFor(p, d)
+        if (salary <= 0) return
         if (today.isBefore(d)) return
         if (dao.countSource(Source.SALARY, cycle.start.toEpochDay(), cycle.nextStart.toEpochDay()) > 0) return
         val wallet = dao.wallets().firstOrNull { it.id == p.salaryWallet && !it.archived }?.id ?: defaultWallet(p)
         dao.insertTxn(
             Txn(
-                type = TxType.INCOME, amount = p.salary, walletId = wallet, categoryId = categoryNamed("Salary", TxType.INCOME),
+                type = TxType.INCOME, amount = salary, walletId = wallet, categoryId = categoryNamed("Salary", TxType.INCOME),
                 note = "Salary", epochDay = d.toEpochDay(), source = Source.SALARY,
             )
         )
@@ -608,8 +657,8 @@ class Repo private constructor(private val app: Context) {
         }
         for (c in dao.circles()) {
             val circle = Circle(c.share, c.months, c.myTurn, c.paid, LocalDate.ofEpochDay(c.firstDue))
-            circle.plan.unpaidDueIn(epoch, to).forEachIndexed { k, d ->
-                out += Upcoming("CIRCLE", c.id, "${c.name} share", "Month ${c.paid + k + 1} of ${c.months}", c.share, d)
+            circle.unpaidDueIn(epoch, to).forEachIndexed { k, d ->
+                out += Upcoming("CIRCLE", c.id, "${c.name} share", "Month ${circle.dueMonthNumber(d)} of ${c.months}", c.share, d)
             }
         }
         val schedules = dao.loanInstallments().groupBy { it.loanId }
@@ -641,7 +690,7 @@ class Repo private constructor(private val app: Context) {
         val spentToday = spending.filter { it.epochDay == t0 }.sumOf { it.base }
         val everyday = spending.filter { it.source == Source.NONE }.sumOf { it.base }
         val salaryPosted = txns.any { it.source == Source.SALARY }
-        val salaryExpected = if (p.salary > 0 && !salaryPosted && salaryDateIn(cycle, p.salaryDay) != null) p.salary else 0.0
+        val salaryExpected = salaryDateIn(cycle, p.salaryDay)?.let { sd -> if (!salaryPosted) salaryFor(p, sd) else 0.0 } ?: 0.0
         val all = upcoming(p, cycle.nextStart.plusDays(35))
         val commitments = all.filter { !it.incoming && !it.spread && it.due.isBefore(cycle.nextStart) }.sumOf { it.amount }
         val setAside = dao.bills().filter { Recurrence.isSpread(Frequency.parse(it.frequency), it.everyN) }
@@ -846,7 +895,7 @@ class Repo private constructor(private val app: Context) {
             add(if (card) "cards" else "p:" + label.lowercase(), if (card) "Credit cards" else label, PayItem("INSTALLMENT", i.id, i.name, n, i.amount * n))
         }
         for (c in dao.circles()) {
-            val n = Circle(c.share, c.months, c.myTurn, c.paid, LocalDate.ofEpochDay(c.firstDue)).plan.unpaidDueIn(LocalDate.of(1970, 1, 1), end).size
+            val n = Circle(c.share, c.months, c.myTurn, c.paid, LocalDate.ofEpochDay(c.firstDue)).unpaidDueIn(LocalDate.of(1970, 1, 1), end).size
             if (n > 0) add("circles", "Gam'eya", PayItem("CIRCLE", c.id, c.name, n, c.share * n))
         }
         return groups.map { (k, v) -> PayGroup(k, v.first, v.second) }.sortedByDescending { it.total }
@@ -902,7 +951,7 @@ class Repo private constructor(private val app: Context) {
         val usdRate = p.rates["USD"] ?: p.onlineRates["USD"]
         val cycle = CycleMath.cycleFor(today, p.cycleStart)
         val posted = dao.countSource(Source.SALARY, cycle.start.toEpochDay(), cycle.nextStart.toEpochDay()) > 0
-        val coming = if (p.salary > 0 && !posted && salaryDateIn(cycle, p.salaryDay) != null) p.salary else 0.0
+        val coming = salaryDateIn(cycle, p.salaryDay)?.let { sd -> if (!posted) salaryFor(p, sd) else 0.0 } ?: 0.0
         return WealthView(salaryComing = coming,
             cash = cash, piggyHeld = piggyHeld, gold = gold, total = total,
             dollars = Planning.inDollars(total, usdRate),
@@ -1102,7 +1151,7 @@ class Repo private constructor(private val app: Context) {
         when (t.source) {
             Source.INSTALLMENT -> dao.installment(t.sourceId)?.let { dao.updateInstallment(it.copy(paid = it.paid + 1)) }
             Source.CIRCLE -> dao.circle(t.sourceId)?.let {
-                if (t.type == TxType.INCOME) dao.updateCircle(it.copy(payoutReceived = true)) else dao.updateCircle(it.copy(paid = it.paid + 1))
+                if (t.type == TxType.INCOME) dao.updateCircle(it.copy(payoutReceived = true)) else dao.updateCircle(it.copy(paid = it.paid + 1).skipped())
             }
             Source.PIGGY -> piggyApply(t.sourceId, t.base)
             Source.PIGGYOUT -> piggyApply(t.sourceId, -t.base)
@@ -1351,7 +1400,7 @@ class Repo private constructor(private val app: Context) {
     companion object {
         @Volatile private var inst: Repo? = null
         fun get(context: Context): Repo = inst ?: synchronized(this) {
-            inst ?: Repo(context.applicationContext).also { inst = it }
+            inst ?: Repo(context.applicationContext).also { inst = it; it.scope.launch { runCatching { it.refreshEmoji() } } }
         }
 
         val EXPENSE_SEED: List<Pair<String, List<String>>> = listOf(

@@ -102,7 +102,7 @@ object MonthPlanner {
             var payout = 0.0
             for (c in i.circles) {
                 val circle = Circle(c.share, c.months, c.myTurn, c.paid, c.firstDue)
-                val n = circle.plan.unpaidDueIn(from, to).size
+                val n = circle.unpaidDueIn(from, to).size
                 if (n > 0) { shares += c.share * n; lines += PlanLine("CIRCLE", c.name, c.share * n) }
                 val pd = circle.payoutDate
                 if (!c.payoutReceived && !pd.isBefore(from) && pd.isBefore(to)) {

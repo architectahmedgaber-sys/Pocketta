@@ -178,3 +178,29 @@ fun TrendCard(months: List<Pair<String, Double>>, modifier: Modifier = Modifier)
         }
     }
 }
+
+
+/** Spending marked "need" and "want" in the month; hidden when nothing was marked. Only for looking at. */
+@Composable
+fun NeedWantCard(split: app.pocketta.core.NeedWant.Split, modifier: Modifier = Modifier) {
+    if (!split.any) return
+    SectionCard(modifier) {
+        Label("Need or want?")
+        Gap(8)
+        Row(Modifier.fillMaxWidth().height(14.dp).clip(RoundedCornerShape(7.dp))) {
+            if (split.need > 0) Box(Modifier.weight(split.need.toFloat()).fillMaxSize().background(Good))
+            if (split.want > 0) Box(Modifier.weight(split.want.toFloat()).fillMaxSize().background(Warn))
+            if (split.unmarked > 0) Box(Modifier.weight(split.unmarked.toFloat()).fillMaxSize().background(MaterialTheme.colorScheme.surfaceVariant))
+        }
+        Gap(8)
+        for ((label, v, color) in listOf(Triple("Need", split.need, Good), Triple("Want", split.want, Warn), Triple("Not marked", split.unmarked, MaterialTheme.colorScheme.outline))) {
+            if (v <= 0) continue
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.size(10.dp).clip(CircleShape).background(color))
+                Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                Text(Money.short(v), style = MaterialTheme.typography.bodyMedium)
+                Text("${split.percent(v)}%", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+    }
+}

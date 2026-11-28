@@ -127,7 +127,7 @@ private fun InstallmentsTab(repo: Repo, prefs: Prefs, openCircles: () -> Unit) {
                 val cc = circle(c)
                 InstallmentRow(
                     title = c.name, sub = "Gam'eya share · ${c.paid} of ${c.months}",
-                    progress = cc.plan.progress, amount = c.share, next = cc.plan.nextDue, today = today,
+                    progress = cc.plan.progress, amount = c.share, next = cc.nextDue, today = today,
                     onClick = openCircles, onPay = { scope.launch { repo.payCircle(c) } },
                 )
             }
@@ -253,7 +253,7 @@ private fun CirclesTab(repo: Repo, prefs: Prefs) {
                         if (c.paid >= c.months) Pill("finished", Good) else Pill("Month ${cc.currentMonth} of ${c.months}")
                     }
                     Text(
-                        "${Money.fmt(c.share)} a month · pot ${Money.fmt(cc.payout)} ${prefs.baseCurrency}",
+                        "${Money.fmt(c.share)} a month · pot ${Money.fmt(cc.pot)} ${prefs.baseCurrency}",
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Gap(8)
@@ -265,11 +265,11 @@ private fun CirclesTab(repo: Repo, prefs: Prefs) {
                         else "Your turn: month ${c.myTurn} · ${cc.payoutDate.format(monthYearFmt)} · +${Money.fmt(cc.payout)}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (c.payoutReceived && c.paid < c.months) {
-                        Text("Still to pay after collecting: ${Money.fmt((c.months - c.paid) * c.share)}", style = MaterialTheme.typography.bodySmall)
+                    if (c.payoutReceived && cc.remainingCount > 0) {
+                        Text("Still to pay after collecting: ${Money.fmt(cc.remainingCount * c.share)}", style = MaterialTheme.typography.bodySmall)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        cc.plan.nextDue?.let { d ->
+                        cc.nextDue?.let { d ->
                             OutlinedButton(onClick = { scope.launch { repo.payCircle(c) } }) { Text("Pay share · ${d.format(dayFmt)}") }
                         }
                         if (!c.payoutReceived && payoutPast) {
@@ -370,6 +370,7 @@ internal fun CircleEditor(repo: Repo, c: CircleEntity, onClose: () -> Unit) {
         if (s != null && m != null && tn != null && tn in 1..m) {
             val cc = Circle(s, m, tn, 0, first)
             Text("You collect ${Money.fmt(cc.payout)} in ${cc.payoutDate.format(monthYearFmt)}", style = MaterialTheme.typography.bodySmall)
+            Text("No share is paid in your turn month, so you receive the pot minus that share.", style = MaterialTheme.typography.bodySmall)
         }
         NumberField("Remind me days before", remind, { remind = it }, decimal = false)
     }

@@ -1,5 +1,9 @@
 package app.pocketta.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /** A friendly icon for a category, wallet, bill or person, picked from words in its name. */
 object Emoji {
     private val map: List<Pair<List<String>, String>> = listOf(
@@ -59,8 +63,42 @@ object Emoji {
         listOf("other", "تاني") to "📦",
     )
 
-    fun of(name: String): String? {
-        val n = " " + name.lowercase() + " "
-        return map.firstOrNull { (keys, _) -> keys.any { n.contains(it) } }?.second
+    /** Icons the user chose for their own categories, by lower-case name. Filled from the database; a state, so screens redraw when it changes. */
+    private var custom: Map<String, String> by mutableStateOf(emptyMap())
+
+    fun setCustom(items: List<Pair<String, String>>) {
+        custom = items.filter { it.second.isNotBlank() }.associate { it.first.trim().lowercase() to it.second }
     }
+
+    /** The icon the user picked for this category, or one chosen from the words in its name; none when nothing fits. */
+    fun of(name: String): String? {
+        custom[name.trim().lowercase()]?.let { return it }
+        val n = " " + name.lowercase() + " "
+        map.firstOrNull { (keys, _) -> keys.any { n.contains(it) } }?.let { return it.second }
+        return leading(name)
+    }
+
+    /** An emoji typed at the start of a name ("🐶 dog"), if there is one. */
+    fun leading(name: String): String? {
+        val t = name.trim()
+        if (t.isEmpty()) return null
+        val first = t.codePointAt(0)
+        if (Character.isLetterOrDigit(first) || first < 0x80) return null
+        val token = t.substringBefore(' ')
+        return token.takeIf { it.length <= 12 }
+    }
+
+    /** The first character of a name for the plain letter icon; whole code points, never half an emoji. */
+    fun initial(name: String): String {
+        val t = name.trim()
+        if (t.isEmpty()) return "•"
+        return t.substring(0, t.offsetByCodePoints(0, 1)).uppercase()
+    }
+
+    /** Ready choices for the category picker. */
+    val choices: List<String> = listOf(
+        "🍽️", "🛒", "🍔", "☕", "🛵", "🚗", "⛽", "🚌", "🏠", "🔑", "💡", "💧", "🌐", "📱", "🎬", "🏋️", "🔁", "🧾", "❤️", "💊", "🩺",
+        "👕", "👟", "💻", "🛋️", "🛍️", "👨‍👩‍👧", "🧸", "📚", "🎓", "✈️", "🏖️", "🎮", "🎡", "🎉", "💇", "🎁", "🤲", "🕌", "📆", "🤝", "💸",
+        "💵", "💼", "🐶", "🐱", "🌿", "🧹", "🔧", "📦", "⭐", "🎯", "🐷", "🪙", "🚬", "🍕", "🥦", "🍼", "💍", "🏥",
+    )
 }

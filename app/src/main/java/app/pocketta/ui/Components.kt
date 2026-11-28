@@ -141,7 +141,7 @@ fun Initial(text: String, color: Color = MaterialTheme.colorScheme.primary, size
         val raw = text.trim()
         if (emoji != null) Text(emoji, fontSize = (size * 0.48f).sp)
         else if (raw.isNotEmpty() && !raw[0].isLetterOrDigit() && raw.length <= 8) Text(raw, fontSize = (size * 0.48f).sp)
-        else Text(text.trim().take(1).uppercase().ifEmpty { "•" }, color = color, fontWeight = FontWeight.Medium, fontSize = (size * 0.4f).sp)
+        else Text(Emoji.initial(text), color = color, fontWeight = FontWeight.Medium, fontSize = (size * 0.4f).sp)
     }
 }
 

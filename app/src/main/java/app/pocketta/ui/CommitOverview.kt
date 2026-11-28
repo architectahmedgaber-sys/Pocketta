@@ -247,8 +247,9 @@ internal fun buildItems(
         }
     }
     for (c in if (off < 0) emptyList() else circles) {
-        circleOf(c).plan.unpaidDueIn(epoch, cycle.nextStart).forEachIndexed { idx, d ->
-            out += CItem(CKind.CIRCLE, c.id, c.name, "Gam'eya · ${c.paid + idx + 1} of ${c.months}", c.share, d, paid = false, payable = idx == 0 && off == 0)
+        val cir = circleOf(c)
+        cir.unpaidDueIn(epoch, cycle.nextStart).forEachIndexed { idx, d ->
+            out += CItem(CKind.CIRCLE, c.id, c.name, "Gam'eya · ${cir.dueMonthNumber(d)} of ${c.months}", c.share, d, paid = false, payable = idx == 0 && off == 0)
         }
     }
     for (l in if (off < 0) emptyList() else loans) {
@@ -296,9 +297,10 @@ internal fun buildItems(
     val received = txns.firstOrNull { it.source == Source.SALARY }
     if (received != null) {
         out += CItem(CKind.INCOME, 0, "Salary", "Received", received.base, LocalDate.ofEpochDay(received.epochDay), paid = true, incoming = true)
-    } else if (prefs.salary > 0 && off >= 0) {
+    } else if (off >= 0) {
         repo.salaryDateIn(cycle, prefs.salaryDay)?.let { d ->
-            out += CItem(CKind.INCOME, 0, "Salary", "Expected", prefs.salary, d, paid = false, incoming = true)
+            val expected = repo.salaryFor(prefs, d)
+            if (expected > 0) out += CItem(CKind.INCOME, 0, "Salary", "Expected", expected, d, paid = false, incoming = true)
         }
     }
     return out

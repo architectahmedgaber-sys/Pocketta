@@ -199,6 +199,11 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 item { Column {
                     DonutCard(perParent.map { DonutItem(byId[it.key]?.name ?: "No category", it.value, byId[it.key]?.monthlyLimit ?: 0.0) }, spent, Modifier.padding(horizontal = 16.dp))
                     Gap()
+                    val needWant = app.pocketta.core.NeedWant.split(expenses.map { it.need to it.base })
+                    if (needWant.any) {
+                        NeedWantCard(needWant, Modifier.padding(horizontal = 16.dp))
+                        Gap()
+                    }
                     val sums = expenses.groupBy { it.epochDay.toLong() }.mapValues { e -> e.value.sumOf { it.base } }
                     DaysCard((cycle.start.toEpochDay() until cycle.nextStart.toEpochDay()).map { d -> sums[d] ?: 0.0 }, Modifier.padding(horizontal = 16.dp))
                     Gap()

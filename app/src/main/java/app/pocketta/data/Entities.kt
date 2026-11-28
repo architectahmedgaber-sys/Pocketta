@@ -49,6 +49,8 @@ data class Category(
     val monthlyLimit: Double = 0.0,
     val sort: Int = 0,
     val archived: Boolean = false,
+    /** Own icon chosen by the user; empty = picked from the name. */
+    val emoji: String = "",
 )
 
 @Entity(tableName = "txns", indices = [Index("epochDay"), Index("categoryId"), Index("walletId")])

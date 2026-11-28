@@ -109,14 +109,15 @@ object WidgetData {
 
     fun salary(s: HomeState, repo: Repo): SalaryInfo? {
         val p = s.prefs
-        if (p.salary <= 0) return null
         var d = repo.salaryDateIn(s.cycle, p.salaryDay)
         if (d == null || d.isBefore(s.today)) {
             val next = CycleMath.cycleFor(s.cycle.nextStart, p.cycleStart)
             d = repo.salaryDateIn(next, p.salaryDay)
         }
         d ?: return null
-        return SalaryInfo(d, ChronoUnit.DAYS.between(s.today, d).toInt(), p.salary)
+        val amount = repo.salaryFor(p, d)
+        if (amount <= 0) return null
+        return SalaryInfo(d, ChronoUnit.DAYS.between(s.today, d).toInt(), amount)
     }
 
     fun salary(context: Context, s: HomeState): SalaryInfo? = salary(s, repo(context))
