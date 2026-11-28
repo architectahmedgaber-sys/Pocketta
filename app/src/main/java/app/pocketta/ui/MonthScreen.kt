@@ -49,12 +49,12 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** The Month tab: switch month (and peek ahead), income against commitments, a timeline of the cycle, then spending. */
+/** The Month tab: switch month (and peek ahead), income against commitments, commitments, then spending by category. */
 @Composable
 fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
     // 0 = this month, 1 = last month, -1 = next month (up to 3 ahead).
     var offset by remember { mutableIntStateOf(0) }
-    var filterParent by remember { mutableStateOf<Long?>(null) }
+    var openCats by remember { mutableStateOf(setOf<Long>()) }
     var search by remember { mutableStateOf("") }
     val today = LocalDate.now()
     val context = LocalContext.current
@@ -97,9 +97,9 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
     val perParent = expenses.groupBy { topOf(it.categoryId) }.mapValues { e -> e.value.sumOf { it.base } }
         .entries.sortedByDescending { it.value }
 
-    val shown = txns.filter { t ->
-        (filterParent == null || topOf(t.categoryId) == filterParent) &&
-            (search.isBlank() || t.note.contains(search, true) || categoryLabel(categories, t.categoryId).contains(search, true))
+    // The day-by-day list only appears while searching; categories hold the details otherwise.
+    val shown = if (search.isBlank()) emptyList() else txns.filter { t ->
+        t.note.contains(search, true) || categoryLabel(categories, t.categoryId).contains(search, true)
     }
     val grouped = shown.groupBy { it.epochDay }.entries.sortedByDescending { it.key }
     // Everything of this cycle by date: salary, bills, instalments, gam'eya, loan instalments and loan income.
@@ -166,31 +166,6 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 }
                 Gap()
             }
-            if (timeline.isNotEmpty()) item {
-                SectionCard(Modifier.padding(horizontal = 16.dp)) {
-                    Label("Timeline")
-                    Gap(4)
-                    for (x in timeline) {
-                        val late = !x.paid && !x.incoming && x.date.isBefore(today)
-                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text(x.date.format(dayFmt), Modifier.width(52.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Column(Modifier.weight(1f)) {
-                                Text(x.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                                Text(
-                                    (if (late) "Late · " else "") + x.sub, style = MaterialTheme.typography.bodySmall, maxLines = 1,
-                                    color = if (late) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Text(
-                                (if (x.incoming) "+" else "") + Money.fmt(x.amount), fontWeight = FontWeight.Medium,
-                                color = if (x.incoming) Good else if (x.paid) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
-                            )
-                            Text(if (x.paid) "✓" else "○", color = if (x.paid) Good else MaterialTheme.colorScheme.outline)
-                        }
-                    }
-                }
-                Gap()
-            }
             item {
                 Row(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { nav.open(Route.Report(offset)) }) { Text("Report ›") }
@@ -250,27 +225,29 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                         Gap()
                     }
                     SectionCard(Modifier.padding(horizontal = 16.dp)) {
-                        Label("By category · tap to filter")
+                        Label("By category · tap to open")
                         Gap(8)
                         for ((pid, total) in perParent) {
                             val c = pid?.let { byId[it] }
                             val limit = c?.monthlyLimit ?: 0.0
-                            val selected = filterParent == pid
+                            val key = pid ?: -1L
+                            val isOpen = key in openCats
+                            val mine = expenses.filter { topOf(it.categoryId) == pid }.sortedWith(compareByDescending<Txn> { it.epochDay }.thenByDescending { it.createdAt })
                             Column(
-                                Modifier.fillMaxWidth().clickable { filterParent = if (selected) null else pid }.padding(vertical = 6.dp)
+                                Modifier.fillMaxWidth().clickable { openCats = if (isOpen) openCats - key else openCats + key }.padding(vertical = 6.dp)
                             ) {
-                                Row {
-                                    Text(
-                                        c?.name ?: "No category", Modifier.weight(1f),
-                                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                                        color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
-                                    )
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(c?.name ?: "No category", Modifier.weight(1f))
                                     Text(
                                         if (limit > 0) "${Money.short(total)} / ${Money.short(limit)}" else "${Money.short(total)} · ${if (spent > 0) (total / spent * 100).toInt() else 0}%",
                                         fontWeight = FontWeight.Medium,
                                     )
-                                    if (pid != null) TextButton(onClick = { nav.open(Route.CategoryMonth(categoryId = pid)) }) { Text("Details ›") }
+                                    Text(if (isOpen) "  ⌃" else "  ⌄", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                Text(
+                                    mine.size.toString() + (if (mine.size == 1) " purchase" else " purchases"),
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                                 val frac = if (limit > 0) (total / limit).toFloat() else if (spent > 0) (total / spent).toFloat() else 0f
                                 val color = when (Budget.level(total, limit)) {
                                     Budget.Level.OVER -> MaterialTheme.colorScheme.error
@@ -279,6 +256,10 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                                 }
                                 Gap(4)
                                 Progress(frac, color)
+                            }
+                            if (isOpen) {
+                                for (t in mine) TxnRow(t, categories) { nav.open(Route.Add(txnId = t.id)) }
+                                if (pid != null) TextButton(onClick = { nav.open(Route.CategoryMonth(categoryId = pid)) }) { Text("Details ›") }
                             }
                         }
                     }
@@ -293,7 +274,7 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 )
                 Gap(4)
             } }
-            if (grouped.isEmpty()) {
+            if (search.isNotBlank() && grouped.isEmpty()) {
                 item { Text("Nothing here yet.", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
             for ((day, list) in grouped) {

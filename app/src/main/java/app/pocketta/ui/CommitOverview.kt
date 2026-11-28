@@ -493,6 +493,13 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
                         androidx.compose.material3.LinearProgressIndicator(progress = { ((monthTotal - left) / monthTotal).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
                         Text("Paid " + Money.short(monthTotal - left) + " of " + Money.short(monthTotal), style = MaterialTheme.typography.bodySmall)
                     }
+                    if (off == 0 && leftCount > 0) {
+                        Gap(8)
+                        androidx.compose.material3.Button(
+                            onClick = { confirmItems = all.filter { selectable(it, 0) } },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Pay all of " + cycle.start.format(monthFmt) + " (" + Money.short(left) + ")") }
+                    }
                 }
             }
             lastBulk?.let { (undo, text) ->
@@ -553,11 +560,14 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
                     }
                 }
             }
-            if (off == 0 && leftCount > 0) item {
-                OutlinedButton(
-                    onClick = { confirmItems = all.filter { selectable(it, 0) } },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                ) { Text("Pay all of " + cycle.start.format(monthFmt) + " (" + Money.short(left) + ")") }
+            item {
+                val hintText = if (off != 0) "This month is only for viewing. Go to \"This month\" to mark payments as paid."
+                    else if (leftCount > 0) "Tick what you paid, then tap Mark as paid. Or tap Pay all on a group."
+                    else ""
+                if (hintText.isNotEmpty()) Text(
+                    hintText, Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -674,6 +684,10 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
                                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
+                        if (pick.isNotEmpty()) androidx.compose.material3.OutlinedButton(
+                            onClick = { confirmItems = pick },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                        ) { Text("Pay all") }
                         Text(if (isOpen) "⌃" else "⌄", fontSize = 20.sp, modifier = Modifier.padding(horizontal = 8.dp))
                     }
                 }

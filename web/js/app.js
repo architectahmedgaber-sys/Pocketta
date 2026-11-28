@@ -768,13 +768,18 @@ function spend() {
     if (bs.total > 0) {
       html += card(label('Budgets') + `<div class="row-flex"><div class="grow mid">${bs.total} categories</div>${bs.ok > 0 ? pill(`${bs.ok} on track`, 'good') : ''}${bs.near > 0 ? pill(`${bs.near} close`, 'warn') : ''}${bs.over > 0 ? pill(`${bs.over} over`, 'bad') : ''}</div>`);
     }
-    html += card(label('By category · tap to filter') + perList.map(([k, total]) => {
+    ui.spendOpen = ui.spendOpen || {};
+    const sorted = (list) => list.slice().sort((x, y) => y.epochDay - x.epochDay || y.createdAt - x.createdAt);
+    html += card(label('By category · tap to open') + perList.map(([k, total]) => {
       const limit = limitOf(k);
-      const sel = String(ui.spendFilter) === String(k);
+      const open = !!ui.spendOpen[k];
       const frac = limit > 0 ? total / limit : spent > 0 ? total / spent : 0;
       const lv = C.level(total, limit);
-      return `<div class="catline tap" data-act="spend-filter" data-k="${k}"><div class="row-flex"><span class="grow ${sel ? 'sel' : ''}">${esc(nameOf(k))}</span>
-        ${k !== 'none' ? `<button class="btn text" data-act="open-catmonth" data-key="c:${k}">Details ›</button>` : ''}<b>${limit > 0 ? `${money(total)} / ${money(limit)}` : `${money(total)} · ${spent > 0 ? Math.floor(total / spent * 100) : 0}%`}</b></div>${progress(frac, lv === 'ok' ? '' : lv)}</div>`;
+      const mine = exp.filter((t) => String(topOf(t.categoryId) ?? 'none') === String(k));
+      return `<div class="catline"><div class="catline-h tap" data-act="spend-open" data-k="${k}"><div class="row-flex"><span class="grow">${esc(nameOf(k))}</span>
+        <b>${limit > 0 ? `${money(total)} / ${money(limit)}` : `${money(total)} · ${spent > 0 ? Math.floor(total / spent * 100) : 0}%`}</b><span class="muted">${open ? '⌃' : '⌄'}</span></div>
+        <div class="small">${mine.length} ${mine.length === 1 ? 'purchase' : 'purchases'}</div>${progress(frac, lv === 'ok' ? '' : lv)}</div>
+        ${open ? sorted(mine).map(txnRow).join('') + (k !== 'none' ? `<button class="btn text" data-act="open-catmonth" data-key="c:${k}">Details ›</button>` : '') : ''}</div>`;
     }).join(''));
   }
   html += `<div class="pad"><input class="search" id="spend-search" type="search" placeholder="Search notes and categories" value="${esc(ui.spendSearch)}"></div>
@@ -796,13 +801,6 @@ function monthSummary(cycle) {
   const today = C.todayEpoch();
   let html = card(label(ui.spendOffset < 0 ? 'Planned for this month' : 'Income and commitments') +
     `<div class="mini3" style="gap:8px"><div><div class="small">Income</div><b class="good-t">${money(income)}</b></div><div><div class="small">Commitments</div><b>${money(commits)}</b></div><div><div class="small">Still to pay</div><b>${money(left)}</b></div></div>`);
-  if (items.length) {
-    html += card(label('Timeline') + items.map((i) => {
-      const late = !i.paid && !i.incoming && i.date < today;
-      return `<div class="tl-row"><span class="tl-d">${C.fmtDay(i.date)}</span><div class="grow"><div class="ellipsis">${esc(i.name)}</div><div class="small ${late ? 'bad-t' : ''}">${late ? 'Late · ' : ''}${esc(i.sub)}</div></div>
-        <b class="${i.incoming ? 'good-t' : ''}">${i.incoming ? '+' : ''}${money(i.amount)}</b><span class="${i.paid ? 'good-t' : 'muted'}">${i.paid ? '✓' : '○'}</span></div>`;
-    }).join(''));
-  }
   html += `<div class="link-row"><button class="btn text" data-act="open" data-r="monthPlanPage">Month plan ›</button><button class="btn text" data-act="open" data-r="goalsPage">Goals ›</button><button class="btn text" data-act="open" data-r="piggyPage">Piggy bank ›</button></div>`;
   return html;
 }
@@ -980,6 +978,7 @@ function spendList(txns) {
   const q = ui.spendSearch.trim().toLowerCase();
   const shown = txns.filter((t) => (ui.spendFilter == null || String(topOf(t.categoryId) ?? 'none') === String(ui.spendFilter)) &&
     (!q || t.note.toLowerCase().includes(q) || R.categoryLabel(t.categoryId).toLowerCase().includes(q)));
+  if (!q) return '';
   if (!shown.length) return `<p class="empty">Nothing here yet.</p>`;
   const groups = {};
   for (const t of shown) (groups[t.epochDay] ||= []).push(t);
@@ -1543,7 +1542,8 @@ function commitOverview() {
   const dueNow = off === 0 ? all.filter((i) => selectable(i, 0) && i.date <= today) : [];
   let html = card(`${label(off === 0 ? 'Left to pay this month' : 'Commitments this month')}<div class="big hero-n">${money(off === 0 ? left : total)} ${base()}</div>
     <div>${off !== 0 ? `${all.filter((i) => !i.incoming).length} payments` : n === 0 ? 'Nothing left to pay. Well done!' : `${n} ${n === 1 ? "payment" : "payments"} to go`}</div><div class="small">${esc(monthName)}</div>
-    ${off === 0 && total > 0 ? `<div class="hbar"><i style="width:${Math.round((total - left) / total * 100)}%"></i></div><div class="small">Paid ${money(total - left)} of ${money(total)}</div>` : ''}`, 'primary');
+    ${off === 0 && total > 0 ? `<div class="hbar"><i style="width:${Math.round((total - left) / total * 100)}%"></i></div><div class="small">Paid ${money(total - left)} of ${money(total)}</div>` : ''}
+    ${off === 0 && n > 0 ? `<button class="btn filled wide pad-t" data-act="pay-all">Pay all of ${esc(C.fmtMonth(cycle.start))} (${money(left)})</button>` : ''}`, 'primary');
   if (ui.bulkUndo) html += card(`<div class="row-flex"><div class="grow"><b class="good-t">✓ ${esc(ui.bulkUndo.text)}</b></div><button class="btn text" data-act="bulk-undo">Undo</button><button class="btn text" data-act="bulk-dismiss">OK</button></div>`, 'tonal');
   if (dueNow.length) {
     const sum = dueNow.reduce((a, i) => a + i.amount, 0), lateN = dueNow.filter((i) => i.date < today).length;
@@ -1551,7 +1551,8 @@ function commitOverview() {
       <div class="row-flex gap8 pad-t"><button class="btn filled" data-act="due-pay">Pay them all</button><button class="btn text" data-act="due-review">Review first</button></div>`, 'warn-c');
   }
   html += commitOutlook(off);
-  if (off === 0 && n > 0) html += `<button class="btn outline wide" data-act="pay-all">Pay all of ${esc(C.fmtMonth(cycle.start))} (${money(left)})</button>`;
+  const hint = off !== 0 ? 'This month is only for viewing. Go to "This month" to mark payments as paid.' : n > 0 ? 'Tick what you paid, then tap Mark as paid. Or tap Pay all on a group.' : '';
+  if (hint) html += `<p class="small pad-t">${esc(hint)}</p>`;
   html += `<div class="fchips">${C.COMMIT_FILTERS.map(([v, l]) => `<button class="chip ${ui.cFilter === v ? 'on' : ''}" data-act="commit-filter" data-v="${v}">${l}</button>`).join('')}</div>`;
   html += `<div class="month-nav"><button class="icon-btn" data-act="commit-prev" aria-label="Previous month">${icon('left')}</button>
     <div class="center"><div class="mid">${esc(monthName)}</div>${off !== 0 ? '<button class="btn text" data-act="commit-goto" data-o="0">This month</button>' : ''}</div>
@@ -1601,6 +1602,7 @@ function commitOverview() {
       <div class="row-main tap" data-act="cg-toggle" data-g="${esc(g.key)}"><div class="row-title"><b>${esc(g.title)}</b>${hasLate ? ' <span class="bad-t small">Late</span>' : ''}</div>
         <div class="row-sub">${g.items.length} ${g.items.length === 1 ? 'payment' : 'payments'} · ${money(gTotal)} left${paidIn > 0 ? ` · ${money(paidIn)} paid` : ''}</div>
         ${po ? `<div class="row-sub">Done by ${esc(C.fmtMonthYear(po.end))} · ${money(po.left)} left in total</div>` : ''}</div>
+      ${pick.length ? `<button class="btn outline" data-act="cg-pay" data-g="${esc(g.key)}">Pay all</button>` : ''}
       <button class="icon-btn" data-act="cg-toggle" data-g="${esc(g.key)}" aria-label="Open or close">${open ? '⌃' : '⌄'}</button></div>
       ${open ? g.items.map(line).join('') : ''}</div>`;
   }
@@ -2879,8 +2881,9 @@ const actions = {
   'cm-prev': () => { ui.cmOffset = (ui.cmOffset || 0) + 1; render(); },
   'cm-next': () => { ui.cmOffset = Math.max(0, (ui.cmOffset || 0) - 1); render(); },
   'open-catmonth': (el) => { ui.cmKey = el.dataset.key; ui.cmOffset = Math.max(0, ui.spendOffset || 0); go('catMonth'); },
-  'spend-prev': () => { ui.spendOffset++; ui.spendFilter = null; render(); },
-  'spend-next': () => { if (ui.spendOffset > -12) { ui.spendOffset--; ui.spendFilter = null; render(); } },
+  'spend-prev': () => { ui.spendOffset++; ui.spendFilter = null; ui.spendOpen = {}; render(); },
+  'spend-next': () => { if (ui.spendOffset > -12) { ui.spendOffset--; ui.spendFilter = null; ui.spendOpen = {}; render(); } },
+  'spend-open': (el) => { ui.spendOpen = ui.spendOpen || {}; ui.spendOpen[el.dataset.k] = !ui.spendOpen[el.dataset.k]; render(); },
   'spend-filter': (el) => { ui.spendFilter = String(ui.spendFilter) === el.dataset.k ? null : el.dataset.k; render(); },
   'edit-bill': (el) => billEditor(R.byId(R.data.bills, +el.dataset.id)),
   'pay-bill': (el) => { const b = R.byId(R.data.bills, +el.dataset.id); if (!b) return; if (b.variable) payVariableBill(b); else payWithUndo(`${b.name} paid`, () => R.payBill(b)); },
@@ -2919,6 +2922,7 @@ const actions = {
     ui.cOpen[g] = !cur; render();
   },
   'sel-pay': () => { const { out } = commitItems(0); confirmPaySheet(out.filter((i) => selectable(i, 0) && ui.cSel && ui.cSel[selKey(i)])); },
+  'cg-pay': (el) => { const { out } = commitItems(0); confirmPaySheet(out.filter((i) => i.gk === el.dataset.g && selectable(i, 0))); },
   'pay-all': () => { const { out } = commitItems(0); confirmPaySheet(out.filter((i) => selectable(i, 0))); },
   'due-pay': () => { const { out, today } = commitItems(0); confirmPaySheet(out.filter((i) => selectable(i, 0) && i.date <= today)); },
   'due-review': () => {
