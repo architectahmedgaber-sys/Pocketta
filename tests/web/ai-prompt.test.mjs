@@ -23,8 +23,13 @@ assert.match(kt + readFileSync(new URL('../../core/src/main/kotlin/app/pocketta/
 assert.equal(M.MODEL, 'claude-haiku-5-5');
 const qa = readFileSync(new URL('../../core/src/main/kotlin/app/pocketta/core/QuickAi.kt', import.meta.url), 'utf8');
 for (const [k, v] of [['INPUT_USD_PER_MILLION', M.PRICE.input], ['OUTPUT_USD_PER_MILLION', M.PRICE.output], ['CACHE_WRITE_USD_PER_MILLION', M.PRICE.cacheWrite], ['CACHE_READ_USD_PER_MILLION', M.PRICE.cacheRead]]) {
+  assert.equal(Number(new RegExp(`(?<![A-Z_])${k} = ([0-9.]+)`).exec(qa)[1]), v, k);
+}
+for (const [k, v] of [['SMART_INPUT_USD_PER_MILLION', M.SMART_PRICE.input], ['SMART_OUTPUT_USD_PER_MILLION', M.SMART_PRICE.output], ['SMART_CACHE_WRITE_USD_PER_MILLION', M.SMART_PRICE.cacheWrite], ['SMART_CACHE_READ_USD_PER_MILLION', M.SMART_PRICE.cacheRead]]) {
   assert.equal(Number(new RegExp(`${k} = ([0-9.]+)`).exec(qa)[1]), v, k);
 }
+assert.match(qa, /SMART_MODEL = "claude-sonnet-5-5"/); assert.equal(M.SMART_MODEL, 'claude-sonnet-5-5');
+assert.ok(M.costUsd({ i: 1000, o: 100, s: true }) > 10 * M.costUsd({ i: 1000, o: 100 }), 'the deeper model costs more and is counted at its own price');
 assert.deepEqual(M.TYPES, /val TYPES = listOf\(([^)]*)\)/.exec(qa)[1].split(',').map((s) => s.trim().replace(/"/g, '')));
 
 // cost, with cache tokens

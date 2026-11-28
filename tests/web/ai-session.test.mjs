@@ -126,6 +126,25 @@ for (const [code, word] of [[401, 'المفتاح'], [429, 'طلبات'], [500, 
   await assert.rejects(() => make(async () => null).send('x'), (e) => e instanceof AI.AiError && e.friendly().includes(word) && !e.friendly().includes('sk-ant'));
 }
 
+// 9b) Deeper thinking: one message asks for the smart model, the next goes back to the everyday one; a photo is sent once and never saved.
+script = [answer([{ type: 'text', text: 'deep' }], { model: M.SMART_MODEL })];
+let costSeen = 0;
+await make(async () => null).send('hard question', { smart: true, onCost: (c) => { costSeen = c; } });
+assert.equal(sent.at(-1).body.model, M.SMART_MODEL);
+assert.ok(costSeen > 0.005, `smart cost ${costSeen}`);
+assert.ok(AI.cfg.usage().at(-1).s === true);
+script = [answer([{ type: 'text', text: 'quick' }])];
+await make(async () => null).send('easy question');
+assert.equal(sent.at(-1).body.model, M.MODEL);
+script = [answer([{ type: 'text', text: 'a smart answer from the wrong model' }], { model: M.MODEL })];
+await assert.rejects(() => make(async () => null).send('x', { smart: true }), (e) => e instanceof AI.WrongModelError);
+script = [answer([{ type: 'text', text: 'read it' }])];
+const sess = make(async () => null);
+await sess.send('', { image: 'QUJD' });
+const imgMsg = sent.at(-1).body.messages.at(-1).content;
+assert.equal(imgMsg[0].type, 'image'); assert.equal(imgMsg[0].source.data, 'QUJD'); assert.match(imgMsg[1].text, /receipt/);
+assert.ok(!JSON.stringify(AI.cfg.chat()).includes('QUJD') && !JSON.stringify(sess.history()).includes('QUJD'), 'the photo is never kept');
+
 // 10) The key test is tiny and pinned; a different model is refused.
 script = [answer([{ type: 'text', text: 'h' }])];
 await AI.testKey('sk-ant-NEW');

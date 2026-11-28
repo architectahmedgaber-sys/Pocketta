@@ -94,14 +94,34 @@ class AiSession(
     val history: List<AiMsg> get() = msgs
     fun restore(old: List<AiMsg>) { msgs.clear(); msgs += old }
 
-    /** Sends the message exactly as typed. The date and everything else Miqrish needs are in its instructions. */
-    suspend fun send(text: String) {
+    /** What the model is told next to a receipt photo. The photo is not saved: after the first answer only this note stays in the chat. */
+    private val RECEIPT_NOTE = "[A photo of a receipt is attached. Read the shop, the date and the total, and call propose_transactions with the expenses (one card per sensible category; if the items clearly belong to one category use one card). If the photo is unreadable or has no total, ask the user instead. Never guess an amount.]"
+
+    /**
+     * Sends the message exactly as typed. The date and everything else Miqrish needs are in its instructions.
+     * [imageB64] is a receipt photo (JPEG, base64). [smart] uses the deeper-thinking model for this one message only.
+     * [onCost] gets the estimated cost in US dollars of everything this message used.
+     */
+    suspend fun send(text: String, imageB64: String? = null, smart: Boolean = false, onCost: (Double) -> Unit = {}) {
         val key = store.key() ?: throw QuickAiHttpError(401)
-        msgs += AiMsg.User(text)
+        val model = if (smart) QuickAi.SMART_MODEL else QuickAi.MODEL
+        msgs += if (imageB64 != null) AiMsg.User((text.trim() + "\n" + RECEIPT_NOTE).trim(), imageB64) else AiMsg.User(text)
         val system = systemPrompt()
+        var cost = 0.0
+        try {
+            runRounds(key, system, model, smart) { cost += it }
+        } finally {
+            // The photo is never kept: not in the chat, not in the saved history.
+            val i = msgs.indexOfLast { it is AiMsg.User && it.imageB64 != null }
+            if (i >= 0) msgs[i] = AiMsg.User((msgs[i] as AiMsg.User).text.replace(RECEIPT_NOTE, "").trim().ifEmpty { "(receipt photo)" } + " [receipt photo]")
+            onCost(cost)
+        }
+    }
+
+    private suspend fun runRounds(key: String, system: String, model: String, smart: Boolean, addCost: (Double) -> Unit) {
         var rounds = 0
         while (rounds++ < 6) {
-            val reply = AiClient.chat(key, system, msgs, aiTools) { u, ok -> store.addUsage(u, ok) }
+            val reply = AiClient.chat(key, system, msgs, aiTools, model) { u, ok -> store.addUsage(u, ok, smart); addCost(QuickAi.usageCostUsd(u, smart)) }
             msgs += AiMsg.Assistant(reply.text, reply.calls)
             if (reply.text.isNotBlank()) show("ai", reply.text)
             if (reply.calls.isEmpty()) return

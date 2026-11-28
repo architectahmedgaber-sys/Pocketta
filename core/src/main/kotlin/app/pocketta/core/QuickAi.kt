@@ -12,8 +12,16 @@ import java.time.format.DateTimeParseException
  * The prompt and the memory live in [Miqrish].
  */
 object QuickAi {
-    /** The ONLY model Miqrish may use. No setting, fallback or alias changes it. Never a Sonnet or Opus model. */
+    /** The everyday model. Every message uses it unless the user taps "think deeper" for that one message. */
     const val MODEL = "claude-haiku-5-5"
+    /** The deeper-thinking model, used only for ONE message when the user asks for it (never automatically, never as a fallback). */
+    const val SMART_MODEL = "claude-sonnet-5-5"
+    /** The only two models an answer may come from. Anything else is thrown away. */
+    val ALLOWED_MODELS = setOf(MODEL, SMART_MODEL)
+    const val SMART_INPUT_USD_PER_MILLION = 2.00
+    const val SMART_OUTPUT_USD_PER_MILLION = 10.00
+    const val SMART_CACHE_WRITE_USD_PER_MILLION = 2.50
+    const val SMART_CACHE_READ_USD_PER_MILLION = 0.10
     const val API_URL = "https://api.anthropic.com/v1/messages"
     const val API_VERSION = "2023-06-01"
     const val MAX_TOKENS = 1024
@@ -69,10 +77,17 @@ object QuickAi {
         cacheWriteTokens * cacheWritePerMillion + cacheReadTokens * cacheReadPerMillion) / 1_000_000.0
 
     /** One logged request. [month] is "YYYY-MM". [ok] is false when the answer was thrown away. */
-    data class UsageEntry(val month: String, val inputTokens: Long, val outputTokens: Long, val ok: Boolean, val cacheWriteTokens: Long = 0, val cacheReadTokens: Long = 0)
+    data class UsageEntry(val month: String, val inputTokens: Long, val outputTokens: Long, val ok: Boolean, val cacheWriteTokens: Long = 0, val cacheReadTokens: Long = 0, val smart: Boolean = false)
 
-    fun monthCostUsd(entries: List<UsageEntry>, month: String): Double =
-        entries.filter { it.month == month }.sumOf { costUsd(it.inputTokens, it.outputTokens, cacheWriteTokens = it.cacheWriteTokens, cacheReadTokens = it.cacheReadTokens) }
+    /** Cost of one logged request, at the price of the model that answered. */
+    fun entryCostUsd(it: UsageEntry): Double =
+        if (it.smart) costUsd(it.inputTokens, it.outputTokens, SMART_INPUT_USD_PER_MILLION, SMART_OUTPUT_USD_PER_MILLION, it.cacheWriteTokens, it.cacheReadTokens, SMART_CACHE_WRITE_USD_PER_MILLION, SMART_CACHE_READ_USD_PER_MILLION)
+        else costUsd(it.inputTokens, it.outputTokens, cacheWriteTokens = it.cacheWriteTokens, cacheReadTokens = it.cacheReadTokens)
+
+    fun monthCostUsd(entries: List<UsageEntry>, month: String): Double = entries.filter { it.month == month }.sumOf { entryCostUsd(it) }
+
+    /** Cost of one answer from [model], for the little "this answer cost" line. */
+    fun usageCostUsd(u: Usage, smart: Boolean): Double = entryCostUsd(UsageEntry("", u.inputTokens, u.outputTokens, true, u.cacheWriteTokens, u.cacheReadTokens, smart))
 
     /** The usage block of an answer, or null when it is missing or odd. */
     fun readUsage(u: Any?): Usage? {

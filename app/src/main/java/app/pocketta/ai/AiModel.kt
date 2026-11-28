@@ -25,13 +25,28 @@ class AiConfig(context: Context) {
     fun chat(): List<AiMsg> = AiHistory.fromJson(sp.getString("chat", ""))
     fun saveChat(history: List<AiMsg>) { sp.edit().putString("chat", AiHistory.toJson(history)).apply() }
     fun clearChat() { sp.edit().remove("chat").apply() }
+
+    // ---------- Settings that only Miqrish uses ----------
+
+    /** Allow Google's online speech service when the phone cannot recognise speech by itself. Off by default: the audio goes to Google. */
+    var googleVoice: Boolean
+        get() = sp.getBoolean("google_voice", false)
+        set(v) { sp.edit().putBoolean("google_voice", v).apply() }
+
+    /** The evening nudges (all computed on the phone, no AI call). Each one has its own switch; all on by default. */
+    fun nudgeOn(kind: String): Boolean = sp.getBoolean("nudge_$kind", true)
+    fun setNudge(kind: String, on: Boolean) { sp.edit().putBoolean("nudge_$kind", on).apply() }
+    /** The last day/month a nudge was sent, so each one is sent at most once per period. */
+    fun nudgeLast(kind: String): String = sp.getString("nudge_last_$kind", "").orEmpty()
+    fun setNudgeLast(kind: String, v: String) { sp.edit().putString("nudge_last_$kind", v).apply() }
 }
 
 data class ToolCall(val id: String, val name: String, val args: JSONObject)
 data class ToolResult(val callId: String, val name: String, val content: String)
 
 sealed class AiMsg {
-    data class User(val text: String) : AiMsg()
+    /** [imageB64] is a receipt photo (JPEG, base64). It is sent once and is never saved with the chat. */
+    data class User(val text: String, val imageB64: String? = null) : AiMsg()
     data class Assistant(val text: String, val calls: List<ToolCall>) : AiMsg()
     data class Results(val results: List<ToolResult>) : AiMsg()
 }

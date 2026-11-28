@@ -32,6 +32,9 @@ object Notifier {
     /** New versions of Pocketta. Its own channel with normal importance so the notification is actually seen. */
     const val CH_UPDATE = "update"
     const val CH_MORNING = "morning"
+    /** Miqrish's evening nudges. */
+    const val CH_MIQRISH = "miqrish"
+    private const val ID_NUDGE_BASE = 4000
     private const val ID_MORNING = 8
     private const val ID_MONTH_END = 9
     private const val ID_PRICE_RISE = 10
@@ -50,6 +53,11 @@ object Notifier {
         nm.createNotificationChannel(
             NotificationChannel(CH_BUDGET, "Budget alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
                 description = "When you go over today's allowance"
+            }
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(CH_MIQRISH, "Miqrish nudges", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "Evening reminders from Miqrish: nothing recorded today, budget nearly gone, an unusual day"
             }
         )
         nm.createNotificationChannel(
@@ -344,5 +352,22 @@ object Notifier {
             .setAutoCancel(true)
         if (text != null) b.setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
         NotificationManagerCompat.from(context).notify(ID_MORNING, b.build())
+    }
+
+    /** A Miqrish nudge. Tapping it opens Miqrish with [prompt] typed in the box (not sent). */
+    @SuppressLint("MissingPermission")
+    fun nudge(context: Context, id: Int, title: String, text: String, prompt: String) {
+        if (!canPost(context)) return
+        val open = PendingIntent.getActivity(
+            context, ID_NUDGE_BASE + id,
+            Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_MIQRISH).putExtra(MainActivity.EXTRA_PROMPT, prompt)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val n = NotificationCompat.Builder(context, CH_MIQRISH)
+            .setSmallIcon(R.drawable.ic_stat).setContentTitle(title).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(open).setAutoCancel(true).build()
+        NotificationManagerCompat.from(context).notify(ID_NUDGE_BASE + id, n)
     }
 }

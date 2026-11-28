@@ -20,6 +20,7 @@ class PockettaApp : Application() {
             val p = repo.prefs()
             DailyWorker.schedule(this@PockettaApp, p.remindHour)
             UpdateWorker.schedule(this@PockettaApp)
+            app.pocketta.work.NudgeWorker.schedule(this@PockettaApp)
             if (p.onboarded) {
                 repo.ensureSalary()
                 runCatching { repo.autoPostBills() }

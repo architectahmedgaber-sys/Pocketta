@@ -20,7 +20,7 @@ export const cfg = {
   editNote: (i, text) => write({ ...read(), notes: M.editNote(cfg.notes(), i, text) }),
   clearNotes: () => write({ ...read(), notes: [] }),
   usage: () => (Array.isArray(read().usage) ? read().usage : []),
-  addUsage: (u, ok) => write({ ...read(), usage: [...cfg.usage(), { m: ym(), ...u, ok }].slice(-MAX_USAGE) }),
+  addUsage: (u, ok, smart = false) => write({ ...read(), usage: [...cfg.usage(), { m: ym(), ...u, ok, ...(smart ? { s: true } : {}) }].slice(-MAX_USAGE) }),
   /** The last chat, so closing the page does not lose it. */
   chat: () => (Array.isArray(read().chat) ? read().chat : []),
   saveChat: (history) => write({ ...read(), chat: history.slice(-60) }),
@@ -127,12 +127,14 @@ export function trimHistory(history) {
     ? { ...m, results: m.results.map((r) => ({ ...r, content: r.content.length > OLD_RESULT_MAX ? `${r.content.slice(0, OLD_RESULT_MAX)}…` : r.content })) } : m));
 }
 
-async function chat(system, fullHistory, tools = TOOLS) {
+async function chat(system, fullHistory, tools = TOOLS, model = M.MODEL, onCost = () => {}) {
+  if (!M.ALLOWED_MODELS.includes(model)) throw new Error('model not allowed');
+  const smart = model === M.SMART_MODEL;
   const key = cfg.key();
   if (!key) throw new AiError(401);
   const messages = [];
   for (const m of trimHistory(fullHistory)) {
-    if (m.role === 'user') messages.push({ role: 'user', content: m.text });
+    if (m.role === 'user') messages.push({ role: 'user', content: m.image ? [{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: m.image } }, { type: 'text', text: m.text }] : m.text });
     else if (m.role === 'assistant') {
       const content = [];
       if (m.text) content.push({ type: 'text', text: m.text });
@@ -147,12 +149,13 @@ async function chat(system, fullHistory, tools = TOOLS) {
     last.content[last.content.length - 1].cache_control = { type: 'ephemeral' };
   }
   const res = await post(key, {
-    model: M.MODEL, max_tokens: 1200, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages,
+    model, max_tokens: 1200, system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }], messages,
     ...(tools.length ? { tools: tools.map((t) => ({ name: t.name, description: t.desc, input_schema: schema(t) })) } : {}),
   });
   const usage = M.readUsage(res.usage);
-  if (res.model !== M.MODEL) { if (usage) cfg.addUsage(usage, false); throw new WrongModelError(res.model); }
-  if (usage) cfg.addUsage(usage, true);
+  if (usage) onCost(M.costUsd(usage, smart));
+  if (res.model !== model) { if (usage) cfg.addUsage(usage, false, smart); throw new WrongModelError(res.model); }
+  if (usage) cfg.addUsage(usage, true, smart);
   const content = res.content || [];
   return {
     text: content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim(),
@@ -299,6 +302,18 @@ function systemPrompt() {
   });
 }
 
+const RECEIPT_NOTE = '[A photo of a receipt is attached. Read the shop, the date and the total, and call propose_transactions with the expenses (one card per sensible category; if the items clearly belong to one category use one card). If the photo is unreadable or has no total, ask the user instead. Never guess an amount.]';
+
+/** A receipt photo as a small JPEG (longest side 1280 px), base64. It goes only to Claude, with the user's own key. */
+export async function encodePhoto(file) {
+  const bmp = await createImageBitmap(file);
+  const k = Math.min(1, 1280 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.8).split(',')[1];
+}
+
 /**
  * One chat. [review](items, warnings) shows editable cards and resolves with the cards as the user left them, or null when cancelled.
  * [confirm](text) resolves true/false for every other change. [show](role, text) draws a bubble.
@@ -322,12 +337,14 @@ export function createSession({ review, confirm, show }) {
   return {
     history: () => history,
     reset: () => { history = []; cfg.clearChat(); },
-    async send(text) {
-      history.push({ role: 'user', text });
+    /** [image] is a receipt photo (JPEG, base64), never saved. [smart] uses the deeper-thinking model for this one message. [onCost](usd) gets the estimated cost. */
+    async send(text, { image = null, smart = false, onCost = () => {} } = {}) {
+      history.push(image ? { role: 'user', text: `${text}\n${RECEIPT_NOTE}`.trim(), image } : { role: 'user', text });
+      let cost = 0;
       try {
         const system = systemPrompt();
         for (let round = 0; round < 6; round++) {
-          const reply = await chat(system, history);
+          const reply = await chat(system, history, TOOLS, smart ? M.SMART_MODEL : M.MODEL, (c) => { cost += c; });
           history.push({ role: 'assistant', text: reply.text, calls: reply.calls });
           if (reply.text) show('ai', reply.text);
           if (!reply.calls.length) return;
@@ -348,7 +365,13 @@ export function createSession({ review, confirm, show }) {
           }
           history.push({ role: 'results', results });
         }
-      } finally { cfg.saveChat(history); }
+      } finally {
+        // The photo is never kept: not in memory, not in the saved chat.
+        const i = history.findLastIndex((m) => m.role === 'user' && m.image);
+        if (i >= 0) history[i] = { role: 'user', text: `${history[i].text.replace(RECEIPT_NOTE, '').trim() || '(receipt photo)'} [receipt photo]` };
+        cfg.saveChat(history);
+        onCost(cost);
+      }
     },
   };
 }

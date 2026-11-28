@@ -229,4 +229,15 @@ class QuickAiTest {
         assertTrue(QuickAi.readTest(api("x", model = "claude-sonnet-5-5")) is QuickAi.TestOutcome.WrongModel)
         assertTrue(QuickAi.readTest("<html>") is QuickAi.TestOutcome.Unreadable)
     }
+
+    @Test fun deeperModelIsAllowedAndCountedAtItsOwnPrice() {
+        assertEquals(setOf("claude-haiku-5-5", "claude-sonnet-5-5"), QuickAi.ALLOWED_MODELS)
+        val u = QuickAi.Usage(3000, 600)
+        val haiku = QuickAi.usageCostUsd(u, smart = false)
+        val sonnet = QuickAi.usageCostUsd(u, smart = true)
+        assertEquals((3000 * 0.10 + 600 * 0.50) / 1e6, haiku, 1e-12)
+        assertEquals((3000 * 2.00 + 600 * 10.00) / 1e6, sonnet, 1e-12)
+        val log = listOf(QuickAi.UsageEntry("2026-11", 3000, 600, true), QuickAi.UsageEntry("2026-11", 3000, 600, true, smart = true))
+        assertEquals(haiku + sonnet, QuickAi.monthCostUsd(log, "2026-11"), 1e-12)
+    }
 }
