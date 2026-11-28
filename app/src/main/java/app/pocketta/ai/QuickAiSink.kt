@@ -8,7 +8,7 @@ import app.pocketta.data.Txn
 import app.pocketta.data.TxType
 
 /**
- * Writes confirmed Quick AI proposals into the database. Only [QuickAi.Pending.confirm] calls [save]; the screen never calls it directly.
+ * Writes confirmed Quick AI proposals into the database. Only QuickAi.saveAll calls [save]; the screen never calls it directly.
  * Loan repayments need an open loan with that person: [problem] tells the screen when there is none, so "Confirm all" stays off until the card is fixed.
  */
 class QuickAiSink(private val repo: Repo) : QuickAi.Sink {

@@ -19,9 +19,9 @@ class QuickAiHttpError(val code: Int) : Exception("Quick AI request failed ($cod
 
 const val QUICK_AI_OFFLINE = "مفيش إنترنت أو الاتصال ضعيف. جرّب تاني."
 
-/** Sends the request to Anthropic. The model is fixed inside [QuickAi.requestBody]; nothing here can change it and nothing retries with another model. */
-class QuickAiTransport(private val key: String) : QuickAi.Transport {
-    override suspend fun send(requestBody: String): String = withContext(Dispatchers.IO) {
+/** Sends the request to Anthropic. The model is fixed inside the request body builder; nothing here can change it and nothing retries with another model. */
+class QuickAiTransport(private val key: String) {
+    suspend fun send(requestBody: String): String = withContext(Dispatchers.IO) {
         // The key goes only to api.anthropic.com, and a redirect is never followed (it would carry the key elsewhere).
         check(QuickAi.isAnthropicUrl(QuickAi.API_URL))
         val c = URL(QuickAi.API_URL).openConnection() as HttpURLConnection
