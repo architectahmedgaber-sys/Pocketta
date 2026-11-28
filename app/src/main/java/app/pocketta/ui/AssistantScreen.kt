@@ -56,6 +56,7 @@ import app.pocketta.ai.QuickAiSink
 import app.pocketta.ai.QuickAiStore
 import app.pocketta.ai.Review
 import app.pocketta.ai.WrongModelException
+import app.pocketta.core.Nudges
 import app.pocketta.core.QuickAi
 import app.pocketta.data.Category
 import app.pocketta.data.Prefs
@@ -67,6 +68,11 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 private class Bubble(val role: String, val text: String)
+
+/** A question waiting in Miqrish's box, put there by tapping a Miqrish notification. It is only typed in; the user sends it. */
+object MiqrishLink {
+    var prompt by mutableStateOf<String?>(null)
+}
 
 /** The cards of one set of money events, waiting for the user. [done] gets the cards as edited, or null when the user cancels. */
 private class ReviewUi(val drafts: List<Draft>, val warnings: List<String?>, val done: CompletableDeferred<List<QuickAi.Proposal>?>)
@@ -114,6 +120,9 @@ fun AssistantScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Mod
     var settings by remember { mutableStateOf(false) }
     var input by remember { mutableStateOf("") }
     var voiceNote by remember { mutableStateOf<String?>(null) }
+    var smart by remember { mutableStateOf(false) }
+    val linked = MiqrishLink.prompt
+    LaunchedEffect(linked) { if (linked != null) { input = linked; MiqrishLink.prompt = null } }
     var chatId by remember { mutableStateOf(0) }
     var confirmNew by remember { mutableStateOf(false) }
     var cats by remember { mutableStateOf<List<Category>>(emptyList()) }
@@ -148,17 +157,20 @@ fun AssistantScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Mod
     }
     LaunchedEffect(bubbles.size, busy, reviewUi) { val n = bubbles.size + (if (reviewUi != null) 1 else 0); if (n > 0) listState.animateScrollToItem(n - 1) }
 
-    val listen = rememberVoiceInput(prefs.lang, onText = { input = (input + " " + it).trim(); voiceNote = null }, onMessage = { voiceNote = it.ifBlank { null } })
+    val listen = rememberVoiceInput(prefs.lang, onText = { input = (input + " " + it).trim(); voiceNote = null }, onMessage = { voiceNote = it.ifBlank { null } }, allowOnline = cfg.googleVoice)
 
-    fun send(text: String) {
+    fun send(text: String, photo: String? = null) {
         val msg = text.trim()
-        if (msg.isEmpty() || busy) return
-        input = ""; voiceNote = null
-        bubbles.add(Bubble("me", msg))
+        if ((msg.isEmpty() && photo == null) || busy) return
+        val deeper = smart
+        input = ""; voiceNote = null; smart = false
+        bubbles.add(Bubble("me", (if (photo != null) "🧾 " else "") + (if (deeper) "🧠 " else "") + msg.ifEmpty { "صورة فاتورة" }))
         busy = true
         scope.launch {
             try {
-                session.send(msg)
+                session.send(msg, photo, deeper) { spentUsd ->
+                    if (deeper || photo != null) bubbles.add(Bubble("cost", "تكلفة الرد ده حوالي $" + usd(spentUsd) + (if (deeper) " (تفكير أعمق)" else "")))
+                }
             } catch (e: QuickAiHttpError) {
                 bubbles.add(Bubble("error", e.friendly()))
             } catch (e: WrongModelException) {
@@ -170,6 +182,24 @@ fun AssistantScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Mod
                 cfg.saveChat(session.history)
             }
         }
+    }
+
+    fun sendPhoto(uri: android.net.Uri?) {
+        if (uri == null || busy) return
+        scope.launch {
+            val b64 = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.pocketta.ai.ReceiptPhoto.encode(ctx, uri) }
+            if (b64 == null) voiceNote = "مقدرتش أقرا الصورة. جرّب صورة تانية."
+            else send(input, b64)
+        }
+    }
+    var photoUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val takePhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.TakePicture()) { ok -> if (ok) sendPhoto(photoUri) }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { sendPhoto(it) }
+    fun startCamera() {
+        val dir = java.io.File(ctx.cacheDir, "receipts").apply { mkdirs() }
+        val f = java.io.File(dir, "m" + System.currentTimeMillis() + ".jpg")
+        photoUri = androidx.core.content.FileProvider.getUriForFile(ctx, ctx.packageName + ".files", f)
+        takePhoto.launch(photoUri!!)
     }
 
     Scaffold(modifier = modifier, contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0), topBar = {
@@ -201,12 +231,16 @@ fun AssistantScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Mod
                         }
                         if (busy && review == null) item { CircularProgressIndicator(Modifier.padding(8.dp)) }
                     }
+                    if (smart) Text("تفكير أعمق (سونيت) للرسالة الجاية بس. أغلى حوالي ١٥ مرة من الرد العادي.", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
                     voiceNote?.let { Text(it, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (!busy && input.isBlank() && review == null) Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (q in quickReplies) OutlinedButton(onClick = { send(Tr.t(q, prefs.lang)) }) { Text(q, style = MaterialTheme.typography.bodySmall) }
                     }
                     Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         IconButton(onClick = { listen() }, enabled = !busy) { Icon(MicIcon, contentDescription = Tr.t("Speak", prefs.lang)) }
+                        IconButton(onClick = { startCamera() }, enabled = !busy) { Text("📷") }
+                        IconButton(onClick = { pickPhoto.launch("image/*") }, enabled = !busy) { Text("🖼") }
+                        IconButton(onClick = { smart = !smart }, enabled = !busy) { Text(if (smart) "🧠" else "💡") }
                         OutlinedTextField(
                             value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), shape = FieldShape,
                             placeholder = { Text("Write to Miqrish") },
@@ -266,12 +300,14 @@ private fun BubbleView(b: Bubble) {
         "me" -> MaterialTheme.colorScheme.primary
         "done" -> MaterialTheme.colorScheme.tertiaryContainer
         "error" -> MaterialTheme.colorScheme.errorContainer
+        "cost" -> Color.Transparent
         else -> MaterialTheme.colorScheme.surfaceContainer
     }
     val fg = when (b.role) {
         "me" -> MaterialTheme.colorScheme.onPrimary
         "done" -> MaterialTheme.colorScheme.onTertiaryContainer
         "error" -> MaterialTheme.colorScheme.onErrorContainer
+        "cost" -> MaterialTheme.colorScheme.onSurfaceVariant
         else -> MaterialTheme.colorScheme.onSurface
     }
     Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
@@ -297,7 +333,7 @@ private fun MiqrishSettings(store: QuickAiStore, cfg: AiConfig, repo: Repo, week
                 Gap(6)
                 Text(remember(costVersion) { costLine(store) }, style = MaterialTheme.typography.bodySmall)
                 Gap(4)
-                Text("الموديل: " + QuickAi.MODEL + " (ثابت). مصدر الأسعار: " + QuickAi.PRICE_SOURCE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("الموديل العادي: " + QuickAi.MODEL + ". زرار 💡 بيستخدم " + QuickAi.SMART_MODEL + " للرسالة الجاية بس. مصدر الأسعار: " + QuickAi.PRICE_SOURCE, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             SectionCard {
                 Label("Friday summary")
@@ -305,6 +341,29 @@ private fun MiqrishSettings(store: QuickAiStore, cfg: AiConfig, repo: Repo, week
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Let Miqrish write my Friday summary (uses a little of your key's balance)", Modifier.weight(1f))
                     Switch(checked = weeklyState, onCheckedChange = { v -> weeklyState = v; scope.launch { repo.set("weeklyAiOn", v) } })
+                }
+            }
+        }
+        if (store.hasKey()) {
+            SectionCard {
+                Label("إشعارات مقرش (الساعة ٨ مساءً)")
+                Gap(6)
+                Text("بتتحسب جوه الموبايل من أرقامك. مفيش أي نداء للذكاء ومفيش تكلفة.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                var nv by remember { mutableStateOf(0) }
+                for ((kind, label) in listOf(Nudges.NO_LOG to "لو مسجلتش حاجة النهارده", Nudges.BUDGET to "لو فلوس الشهر المرنة قربت تخلص", Nudges.UNUSUAL to "لو مصروف النهارده أعلى من العادة")) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.weight(1f))
+                        Switch(checked = remember(nv) { cfg.nudgeOn(kind) }, onCheckedChange = { cfg.setNudge(kind, it); nv++ })
+                    }
+                }
+            }
+            SectionCard {
+                Label("الصوت")
+                Gap(6)
+                var gv by remember { mutableStateOf(cfg.googleVoice) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("استخدم خدمة جوجل لو الموبايل مش بيفهم الكلام لوحده (الصوت بيروح لجوجل)", Modifier.weight(1f))
+                    Switch(checked = gv, onCheckedChange = { gv = it; cfg.googleVoice = it })
                 }
             }
         }

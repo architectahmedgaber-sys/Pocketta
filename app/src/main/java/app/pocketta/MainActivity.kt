@@ -171,6 +171,7 @@ class MainActivity : FragmentActivity() {
                     kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { runCatching { app.pocketta.data.CloudSync.syncNow(Repo.get(applicationContext)) } }
                 }
             }
+            ACTION_MIQRISH -> { nav.tab(Route.Assistant); app.pocketta.ui.MiqrishLink.prompt = intent?.getStringExtra(EXTRA_PROMPT) }
             ACTION_BILLS -> nav.tab(Route.Commit)
             ACTION_SETTINGS, ACTION_UPDATE -> { nav.tab(Route.Home); nav.open(Route.Settings) }
         }
@@ -218,6 +219,8 @@ class MainActivity : FragmentActivity() {
         const val ACTION_ADD = "app.pocketta.ADD"
         const val ACTION_ADD_INCOME = "app.pocketta.ADD_INCOME"
         const val ACTION_BILLS = "app.pocketta.BILLS"
+        const val ACTION_MIQRISH = "app.pocketta.MIQRISH"
+        const val EXTRA_PROMPT = "app.pocketta.PROMPT"
         const val ACTION_SETTINGS = "app.pocketta.SETTINGS"
         const val ACTION_UPDATE = "app.pocketta.UPDATE"
         const val EXTRA_CATEGORY = "app.pocketta.CATEGORY"

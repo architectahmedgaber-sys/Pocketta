@@ -403,6 +403,7 @@ p { margin: 0; }
 .bubble.me { background: var(--primary); color: var(--on-primary); }
 .bubble.done { background: var(--tertiary-c); }
 .bubble.error { background: var(--error-c); color: var(--on-error-c); }
+.bubble.cost { background: transparent; color: var(--on-surface-v, #6b7a73); font-size: 12px; padding: 0 6px; }
 .chatbar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--outline-v); }
 .chatrow { display: flex; gap: 8px; align-items: center; }
 .qchips { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; }

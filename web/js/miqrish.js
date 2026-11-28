@@ -2,13 +2,17 @@
 // Pure functions only (no browser, no storage), so they can be tested in Node.
 
 export const MODEL = 'claude-haiku-5-5';
+// The deeper-thinking model: only for ONE message, when the user taps the brain button. Never automatic, never a fallback.
+export const SMART_MODEL = 'claude-sonnet-5-5';
+export const ALLOWED_MODELS = [MODEL, SMART_MODEL];
+export const SMART_PRICE = { input: 2.00, output: 10.00, cacheWrite: 2.50, cacheRead: 0.10 };
 export const TYPES = ['expense', 'income', 'loan_received', 'loan_given', 'loan_repaid_given', 'loan_repaid_received'];
 export const MAX_TRANSACTIONS = 20, MAX_NOTES = 40, MAX_NOTE_CHARS = 200;
 export const DUPLICATE_WINDOW_MS = 3 * 60 * 60 * 1000;
 // US dollars per million tokens (claude-haiku-5-5, https://www.anthropic.com/claude-haiku-5-5). Cache: writing 1.25x, reading 0.1x the input price.
 export const PRICE = { input: 0.10, output: 0.50, cacheWrite: 0.125, cacheRead: 0.01 };
 
-export const costUsd = (u) => ((u.i || 0) * PRICE.input + (u.o || 0) * PRICE.output + (u.w || 0) * PRICE.cacheWrite + (u.r || 0) * PRICE.cacheRead) / 1e6;
+export const costUsd = (u, smart = !!u.s) => { const p = smart ? SMART_PRICE : PRICE; return ((u.i || 0) * p.input + (u.o || 0) * p.output + (u.w || 0) * p.cacheWrite + (u.r || 0) * p.cacheRead) / 1e6; };
 export const monthCostUsd = (entries, month) => entries.filter((e) => e.m === month).reduce((s, e) => s + costUsd(e), 0);
 
 /** The tokens of one answer's usage block: {i, o, w, r}, or null when it is missing or odd. */

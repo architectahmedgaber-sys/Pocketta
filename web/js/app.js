@@ -2086,7 +2086,7 @@ function assistantPage() {
   const quick = !ch.busy && !ch.draft && !ch.review ? `<div class="qchips">${QUICK_REPLIES.map((q) => `<button type="button" class="chip" data-act="ai-quick" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : '';
   return bar + `<main class="page chatpage"><div id="chat">${intro}${ch.bubbles.map(chatBubble).join('')}${ch.review ? `<div class="rv">${reviewHtml(ch.review)}</div>` : ''}${ch.busy && !ch.review ? '<div class="small">…</div>' : ''}</div>
     ${ch.voice ? `<div class="small">${esc(ch.voice)}</div>` : ''}
-    <div class="chatbar">${quick}<div class="chatrow">${SpeechRec ? `<button class="icon-btn" data-act="ai-mic" aria-label="${esc(tr('Speak'))}" ${ch.busy ? 'disabled' : ''}>${MIC_SVG}</button>` : ''}<input id="ai-in" placeholder="Write to Miqrish" value="${esc(ch.draft)}" autocomplete="off"><button class="btn filled" data-act="ai-send" ${ch.busy ? 'disabled' : ''}>Send</button></div></div></main>`;
+    <div class="chatbar">${quick}${ch.smart ? `<div class="small">تفكير أعمق (سونيت) للرسالة الجاية بس. أغلى حوالي ١٥ مرة من الرد العادي.</div>` : ''}<div class="chatrow"><button class="icon-btn" data-act="ai-photo" data-cam="1" aria-label="Camera" ${ch.busy ? 'disabled' : ''}>📷</button><button class="icon-btn" data-act="ai-photo" aria-label="Photo" ${ch.busy ? 'disabled' : ''}>🖼</button><button class="icon-btn" data-act="ai-smart" aria-label="Think deeper" ${ch.busy ? 'disabled' : ''}>${ch.smart ? '🧠' : '💡'}</button>${SpeechRec ? `<button class="icon-btn" data-act="ai-mic" aria-label="${esc(tr('Speak'))}" ${ch.busy ? 'disabled' : ''}>${MIC_SVG}</button>` : ''}<input id="ai-in" placeholder="Write to Miqrish" value="${esc(ch.draft)}" autocomplete="off"><button class="btn filled" data-act="ai-send" ${ch.busy ? 'disabled' : ''}>Send</button></div></div></main>`;
 }
 function aiSession() {
   const ch = ui.chat;
@@ -2099,20 +2099,36 @@ function aiSession() {
   }
   return ch.session;
 }
-async function aiSend(text) {
+async function aiSend(text, image = null) {
   const ch = ui.chat;
   text = (text ?? $('#ai-in')?.value ?? '').trim();
-  if (!text || ch.busy) return;
-  ch.draft = ''; ch.voice = '';
-  ch.bubbles.push(['me', text]);
+  if ((!text && !image) || ch.busy) return;
+  const smart = !!ch.smart;
+  ch.draft = ''; ch.voice = ''; ch.smart = false;
+  ch.bubbles.push(['me', `${image ? '🧾 ' : ''}${smart ? '🧠 ' : ''}${text || 'صورة فاتورة'}`]);
   ch.busy = true;
   render();
-  try { await aiSession().send(text); }
+  try {
+    await aiSession().send(text, { image, smart, onCost: (c) => { if (smart || image) ch.bubbles.push(['cost', `تكلفة الرد ده حوالي $${usd(c)}${smart ? ' (تفكير أعمق)' : ''}`]); } });
+  }
   catch (e) {
     ch.bubbles.push(['error', e instanceof AI.AiError ? e.friendly() : e instanceof AI.WrongModelError ? 'الرد جه من موديل غير المتوقع فاتجاهلته. مفيش حاجة اتسجلت.' : AI.OFFLINE]);
   }
   ch.busy = false;
   render();
+}
+function aiPhoto(camera) {
+  const ch = ui.chat;
+  if (ch.busy) return;
+  const inp = document.createElement('input');
+  inp.type = 'file'; inp.accept = 'image/*';
+  if (camera) inp.setAttribute('capture', 'environment');
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0];
+    if (!f) return;
+    try { aiSend(undefined, await AI.encodePhoto(f)); } catch { ch.voice = 'مقدرتش أقرا الصورة. جرّب صورة تانية.'; render(); }
+  };
+  inp.click();
 }
 function aiMic() {
   const ch = ui.chat;
@@ -2685,6 +2701,8 @@ const actions = {
   },
   'ai-quick': (el) => aiSend(tr(el.dataset.q)),
   'ai-mic': () => aiMic(),
+  'ai-photo': (el) => aiPhoto(!!(el && el.dataset && el.dataset.cam)),
+  'ai-smart': () => { ui.chat.smart = !ui.chat.smart; render(); },
   'rv-del': (el) => { const rv = ui.chat.review; if (rv) { rv.items.splice(+el.dataset.i, 1); rv.warnings.splice(+el.dataset.i, 1); render(); } },
   'rv-add': () => { const rv = ui.chat.review; if (rv) { rv.items.push(AI.blankProposal()); rv.warnings.push(null); render(); } },
   'rv-cancel': () => { const rv = ui.chat.review; ui.chat.review = null; rv?.resolve(null); render(); },

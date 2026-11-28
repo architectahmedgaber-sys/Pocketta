@@ -20,23 +20,26 @@ import app.pocketta.i18n.Tr
 
 /**
  * Voice entry for the add sheet. The words are only put into the one-line field; the person still taps Save.
- * It uses ONLY on-device speech recognition (Android 13+ with a speech pack installed): no audio is stored or sent.
- * If the phone cannot do that, [onMessage] says so instead of quietly using an online service.
+ * It uses on-device speech recognition (Android 13+ with a speech pack installed): no audio is stored or sent.
+ * If the phone cannot do that, [onMessage] says so, unless the user allowed Google's online service ([allowOnline], off by default).
  * Returns a function that starts listening.
  */
 @Composable
-fun rememberVoiceInput(lang: String, onText: (String) -> Unit, onMessage: (String) -> Unit): () -> Unit {
+fun rememberVoiceInput(lang: String, onText: (String) -> Unit, onMessage: (String) -> Unit, allowOnline: Boolean = false): () -> Unit {
     val context = LocalContext.current
     val holder = remember { arrayOfNulls<SpeechRecognizer>(1) }
     DisposableEffect(Unit) { onDispose { holder[0]?.destroy(); holder[0] = null } }
 
     fun listen(c: Context) {
-        if (Build.VERSION.SDK_INT < 33 || !SpeechRecognizer.isOnDeviceRecognitionAvailable(c)) {
+        val onDevice = Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(c)
+        // Only when the user switched it on in Miqrish's settings: Google's online service (the audio goes to Google).
+        val online = !onDevice && allowOnline && SpeechRecognizer.isRecognitionAvailable(c)
+        if (!onDevice && !online) {
             onMessage("Voice entry needs speech recognition that works on the phone itself, and this phone does not have it. Nothing was recorded or sent. Type instead.")
             return
         }
         holder[0]?.destroy()
-        val r = SpeechRecognizer.createOnDeviceSpeechRecognizer(c)
+        val r = if (onDevice && Build.VERSION.SDK_INT >= 33) SpeechRecognizer.createOnDeviceSpeechRecognizer(c) else SpeechRecognizer.createSpeechRecognizer(c)
         holder[0] = r
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { onMessage("Listening...") }
@@ -66,7 +69,7 @@ fun rememberVoiceInput(lang: String, onText: (String) -> Unit, onMessage: (Strin
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 .putExtra(RecognizerIntent.EXTRA_LANGUAGE, if (lang == Tr.AR) "ar-EG" else "en-US")
-                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                .putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, onDevice)
         )
     }
 

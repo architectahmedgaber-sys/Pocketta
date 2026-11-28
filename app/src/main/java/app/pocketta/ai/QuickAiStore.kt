@@ -93,16 +93,16 @@ class QuickAiStore(context: Context) {
         val a = JSONArray(sp.getString("usage", "[]"))
         (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
-            QuickAi.UsageEntry(o.getString("m"), o.getLong("i"), o.getLong("o"), o.optBoolean("ok", true), o.optLong("w", 0), o.optLong("r", 0))
+            QuickAi.UsageEntry(o.getString("m"), o.getLong("i"), o.getLong("o"), o.optBoolean("ok", true), o.optLong("w", 0), o.optLong("r", 0), o.optBoolean("s", false))
         }
     } catch (e: Exception) { emptyList() }
 
     /** Adds one request's tokens from the answer's "usage" field. Keeps the last [MAX_ENTRIES] requests. */
     @Synchronized
-    fun addUsage(u: QuickAi.Usage, ok: Boolean, month: String = YearMonth.now().toString()) {
-        val all = (entries() + QuickAi.UsageEntry(month, u.inputTokens, u.outputTokens, ok, u.cacheWriteTokens, u.cacheReadTokens)).takeLast(MAX_ENTRIES)
+    fun addUsage(u: QuickAi.Usage, ok: Boolean, smart: Boolean = false, month: String = YearMonth.now().toString()) {
+        val all = (entries() + QuickAi.UsageEntry(month, u.inputTokens, u.outputTokens, ok, u.cacheWriteTokens, u.cacheReadTokens, smart)).takeLast(MAX_ENTRIES)
         val a = JSONArray()
-        all.forEach { a.put(JSONObject().put("m", it.month).put("i", it.inputTokens).put("o", it.outputTokens).put("ok", it.ok).put("w", it.cacheWriteTokens).put("r", it.cacheReadTokens)) }
+        all.forEach { a.put(JSONObject().put("m", it.month).put("i", it.inputTokens).put("o", it.outputTokens).put("ok", it.ok).put("w", it.cacheWriteTokens).put("r", it.cacheReadTokens).put("s", it.smart)) }
         sp.edit().putString("usage", a.toString()).apply()
     }
 
