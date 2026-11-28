@@ -4,28 +4,30 @@ import java.time.LocalDate
 import java.time.format.DateTimeParseException
 
 /**
- * Quick AI entry: the user types one Egyptian-Arabic sentence, a small Claude model proposes transactions, the user confirms.
- * Everything here is pure (no network, no database) so the rules can be tested:
+ * The money-event rules behind Miqrish. Everything here is pure (no network, no database) so it can be tested:
  *  - one pinned model, checked in every answer;
- *  - strict JSON shape, anything else becomes "needs review";
- *  - usage and cost counting;
- *  - nothing reaches the [Sink] until [QuickAiSession.Pending.confirm] is called.
+ *  - strict reading of the model's transactions, anything else becomes "needs review";
+ *  - usage and cost counting (including prompt-cache tokens);
+ *  - nothing reaches the [Sink] until the user confirms ([saveAll]).
+ * The prompt and the memory live in [Miqrish].
  */
 object QuickAi {
-    /** The ONLY model this feature may use. No setting, fallback or alias changes it. Never a Sonnet or Opus model. */
+    /** The ONLY model Miqrish may use. No setting, fallback or alias changes it. Never a Sonnet or Opus model. */
     const val MODEL = "claude-haiku-5-5"
     const val API_URL = "https://api.anthropic.com/v1/messages"
     const val API_VERSION = "2023-06-01"
     const val MAX_TOKENS = 1024
 
-    /** Price per million tokens in US dollars. Source: https://www.anthropic.com/claude-haiku-5-5 . Edit here when the price changes. */
+    /** Price per million tokens in US dollars. Source: https://www.anthropic.com/claude-haiku-5-5 . Edit here when the price changes. Cache: writing = 1.25x the input price, reading = 0.1x. */
     const val INPUT_USD_PER_MILLION = 0.10
     const val OUTPUT_USD_PER_MILLION = 0.50
+    const val CACHE_WRITE_USD_PER_MILLION = 0.125
+    const val CACHE_READ_USD_PER_MILLION = 0.01
     const val PRICE_SOURCE = "https://www.anthropic.com/claude-haiku-5-5"
 
     const val MAX_TRANSACTIONS = 20
 
-    /** The key is only ever sent to this host (the Transport also refuses redirects). */
+    /** The key is only ever sent to this host (the transport also refuses redirects). */
     const val API_HOST = "api.anthropic.com"
     fun isAnthropicUrl(url: String): Boolean = url.startsWith("https://$API_HOST/")
 
@@ -53,137 +55,81 @@ object QuickAi {
 
     val TYPES = listOf("expense", "income", "loan_received", "loan_given", "loan_repaid_given", "loan_repaid_received")
 
-    /** The parser prompt, exactly as written by the owner (prompt.txt). */
-    val SYSTEM_PROMPT: String = """
-You are the transaction parser inside Pocketta, a personal money app for Egyptian users.
-
-The user writes short messages in Egyptian colloquial Arabic describing money events: expenses, income, loans borrowed, loans lent, and loan repayments.
-
-Convert each message into JSON with this exact shape:
-{
-  "transactions": [
-    {
-      "type": "expense" | "income" | "loan_received" | "loan_given" | "loan_repaid_given" | "loan_repaid_received",
-      "amount_egp": <number>,
-      "category": "<one short Arabic word>",
-      "person": "<name as written, or null>",
-      "due_date": "<YYYY-MM-DD or null>",
-      "date": "<YYYY-MM-DD>",
-      "note": "<very short Arabic note>"
-    }
-  ]
-}
-
-Rules:
-- Output JSON only. No explanation, no markdown fences, no text before or after the JSON.
-- Types:
-  - expense = money the user spent. income = money the user received as earnings.
-  - "استلفت من X" / "اتسلفت من X" = loan_received (user borrowed, money in).
-  - "سلفت X" / "اديت X" / "اديت لـ X" = loan_given (user lent, money out).
-  - "رجعت لـ X" / "سددت لـ X" = loan_repaid_given (user paid back a debt).
-  - "X رجعلي" / "X سددلي" = loan_repaid_received (someone paid the user back).
-- amount_egp is a plain number in Egyptian pounds: "1000ج" = 1000, "جنيه ونص" = 1.5, Arabic-Indic digits (٧٥) = 75. Strip any "ج", "جنيه", "جنية" suffix.
-- date: the user message starts with "today=YYYY-MM-DD". "النهاردة" = today, "امبارح" = today minus 1 day, "بكرة" = today plus 1 day. Default is today.
-- due_date only for loans (loan_received, loan_given). Resolve relative dates against today: "أول الشهر الجاي" = the 1st of next month, "١٥ الشهر الجاي" = the 15th of next month, "بكرة" = tomorrow. If no repayment date is mentioned, null.
-- category: one short Arabic word such as أكل, بقالة, مواصلات, بنزين, فواتير, صحة, ترفيه, تسوق, هدايا, مرتب, شغل, أخرى.
-- If the user corrects themselves ("لأ مش ٥٠ دي ١٥٠"), use only the corrected amount.
-- If a future plan is described without money already spent, or the amount is missing, or the message is not about money at all, return:
-  {"transactions": [], "needs_review": true, "reason": "<short Arabic explanation>"}
-- One message can contain several transactions. Keep them in the order mentioned.
-""".trim()
-
-    // ---------- Request ----------
-
-    /** The first line of every user message is today's date, as the prompt expects. */
-    fun userMessage(today: LocalDate, text: String): String = "today=$today\n${text.trim()}"
-
-    fun requestBody(today: LocalDate, text: String): String =
-        "{\"model\":" + Json.quote(MODEL) +
-            ",\"max_tokens\":" + MAX_TOKENS +
-            ",\"system\":" + Json.quote(SYSTEM_PROMPT) +
-            ",\"messages\":[{\"role\":\"user\",\"content\":" + Json.quote(userMessage(today, text)) + "}]}"
-
     // ---------- Cost ----------
 
-    data class Usage(val inputTokens: Long, val outputTokens: Long)
+    /** Tokens of one answer. [cacheWriteTokens] / [cacheReadTokens] are the prompt-cache parts, billed at other prices than [inputTokens]. */
+    data class Usage(val inputTokens: Long, val outputTokens: Long, val cacheWriteTokens: Long = 0, val cacheReadTokens: Long = 0)
 
     fun costUsd(
         inputTokens: Long, outputTokens: Long,
         inputPerMillion: Double = INPUT_USD_PER_MILLION, outputPerMillion: Double = OUTPUT_USD_PER_MILLION,
-    ): Double = inputTokens * inputPerMillion / 1_000_000.0 + outputTokens * outputPerMillion / 1_000_000.0
+        cacheWriteTokens: Long = 0, cacheReadTokens: Long = 0,
+        cacheWritePerMillion: Double = CACHE_WRITE_USD_PER_MILLION, cacheReadPerMillion: Double = CACHE_READ_USD_PER_MILLION,
+    ): Double = (inputTokens * inputPerMillion + outputTokens * outputPerMillion +
+        cacheWriteTokens * cacheWritePerMillion + cacheReadTokens * cacheReadPerMillion) / 1_000_000.0
 
     /** One logged request. [month] is "YYYY-MM". [ok] is false when the answer was thrown away. */
-    data class UsageEntry(val month: String, val inputTokens: Long, val outputTokens: Long, val ok: Boolean)
+    data class UsageEntry(val month: String, val inputTokens: Long, val outputTokens: Long, val ok: Boolean, val cacheWriteTokens: Long = 0, val cacheReadTokens: Long = 0)
 
     fun monthCostUsd(entries: List<UsageEntry>, month: String): Double =
-        entries.filter { it.month == month }.sumOf { costUsd(it.inputTokens, it.outputTokens) }
+        entries.filter { it.month == month }.sumOf { costUsd(it.inputTokens, it.outputTokens, cacheWriteTokens = it.cacheWriteTokens, cacheReadTokens = it.cacheReadTokens) }
 
-    // ---------- Answer ----------
-
-    data class Proposal(
-        val type: String, val amountEgp: Double, val category: String, val person: String?,
-        val dueDate: LocalDate?, val date: LocalDate, val note: String,
-    )
-
-    sealed class Result {
-        data class Proposals(val items: List<Proposal>) : Result()
-        /** The model could not or would not make transactions, or its answer was not valid. Nothing is proposed. */
-        data class NeedsReview(val reason: String, val malformed: Boolean) : Result()
-        /** The answer came from a different model than [MODEL]. It was discarded. */
-        data class WrongModel(val got: String?) : Result()
-    }
-
-    class Reply(val usage: Usage?, val result: Result)
-
-    /** Reads one raw answer of the Messages API. Never throws. */
-    fun readReply(responseBody: String): Reply {
-        val root = try { Json.parse(responseBody) } catch (e: Json.JsonError) { null }
-        if (root !is Map<*, *>) return Reply(null, Result.NeedsReview("الرد مش مفهوم", true))
-        val usage = readUsage(root["usage"])
-        // The pinned model is checked first. Any other model: the whole answer is discarded.
-        val got = root["model"] as? String
-        if (got != MODEL) return Reply(usage, Result.WrongModel(got))
-        val text = (root["content"] as? List<*>).orEmpty()
-            .mapNotNull { it as? Map<*, *> }.filter { it["type"] == "text" }.joinToString("") { it["text"] as? String ?: "" }
-        return Reply(usage, parseTransactions(text))
-    }
-
-    private fun readUsage(u: Any?): Usage? {
+    /** The usage block of an answer, or null when it is missing or odd. */
+    fun readUsage(u: Any?): Usage? {
         if (u !is Map<*, *>) return null
         val i = (u["input_tokens"] as? Double) ?: return null
         val o = (u["output_tokens"] as? Double) ?: return null
         if (i < 0 || o < 0 || i.isNaN() || o.isNaN()) return null
-        return Usage(i.toLong(), o.toLong())
+        fun extra(k: String): Long = ((u[k] as? Double)?.takeIf { it >= 0 && !it.isNaN() } ?: 0.0).toLong()
+        return Usage(i.toLong(), o.toLong(), extra("cache_creation_input_tokens"), extra("cache_read_input_tokens"))
+    }
+
+    /** The usage block of a whole answer body, or null. */
+    fun usageOf(responseBody: String): Usage? {
+        val root = try { Json.parse(responseBody) } catch (e: Json.JsonError) { null }
+        return if (root is Map<*, *>) readUsage(root["usage"]) else null
+    }
+
+    // ---------- Transactions ----------
+
+    data class Proposal(
+        val type: String, val amountEgp: Double, val category: String, val person: String?,
+        val dueDate: LocalDate?, val date: LocalDate, val note: String,
+        /** Tags (projects) joined by "|", only when the user named one. */
+        val tags: String = "",
+    )
+
+    sealed class Result {
+        data class Proposals(val items: List<Proposal>) : Result()
+        /** The model's transactions were not valid. Nothing is proposed. */
+        data class NeedsReview(val reason: String, val malformed: Boolean) : Result()
     }
 
     private fun malformed(why: String) = Result.NeedsReview("مقدرتش أفهم الرد ($why)، راجع الرسالة", true)
 
-    /** The model's text must be exactly the JSON of the prompt's shape. Anything else (fences, extra text, bad fields) is rejected. */
+    /** The model's transactions, as the JSON text `{"transactions":[...]}`. Anything off (bad type, amount, date, shape) is rejected. */
     fun parseTransactions(text: String): Result {
         val root = try { Json.parse(text) } catch (e: Json.JsonError) { return malformed("not JSON") }
         if (root !is Map<*, *>) return malformed("not an object")
         val list = root["transactions"] as? List<*> ?: return malformed("no transactions")
-        if (list.isEmpty()) {
-            val reason = root["reason"] as? String
-            return if (root["needs_review"] == true && reason != null) Result.NeedsReview(reason, false) else malformed("empty")
-        }
-        if (root["needs_review"] == true) return malformed("both")
+        if (list.isEmpty()) return malformed("empty")
         if (list.size > MAX_TRANSACTIONS) return malformed("too many")
         val out = ArrayList<Proposal>()
         for (raw in list) {
             val o = raw as? Map<*, *> ?: return malformed("item")
             val type = o["type"] as? String
             if (type == null || type !in TYPES) return malformed("type")
-            val amount = o["amount_egp"] as? Double
+            val amount = (o["amount_egp"] ?: o["amount"]) as? Double
             if (amount == null || amount.isNaN() || amount.isInfinite() || amount <= 0 || amount > 1e9) return malformed("amount")
-            val category = o["category"] as? String ?: return malformed("category")
-            val note = o["note"] as? String ?: return malformed("note")
+            val category = (o["category"] as? String) ?: ""
+            val note = (o["note"] as? String) ?: ""
             val person = if (!o.containsKey("person") || o["person"] == null) null else (o["person"] as? String ?: return malformed("person"))
             val date = isoDate(o["date"]) ?: return malformed("date")
             val dueRaw = o["due_date"]
             val due = if (dueRaw == null) null else (isoDate(dueRaw) ?: return malformed("due_date"))
             val isLoan = type == "loan_received" || type == "loan_given"
-            out += Proposal(type, amount, category.trim(), person?.trim()?.ifEmpty { null }, if (isLoan) due else null, date, note.trim())
+            val tags = (o["tags"] as? String).orEmpty().split(',', '|').map { it.trim() }.filter { it.isNotEmpty() }.distinct().joinToString("|")
+            out += Proposal(type, amount, category.trim(), person?.trim()?.ifEmpty { null }, if (isLoan) due else null, date, note.trim(), tags)
         }
         return Result.Proposals(out)
     }
@@ -194,20 +140,10 @@ Rules:
         return try { LocalDate.parse(s) } catch (e: DateTimeParseException) { null }
     }
 
-    // ---------- Session: nothing is saved before confirm ----------
+    // ---------- Confirmation: nothing is saved before it ----------
 
-    /** Sends the request body, returns the raw answer body. Throws on a network or HTTP error. */
-    fun interface Transport { suspend fun send(requestBody: String): String }
-
-    /** Where confirmed transactions go (the database). Only [QuickAiSession.Pending.confirm] ever calls it. */
+    /** Where confirmed transactions go (the database). Only [saveAll] ever calls it. */
     fun interface Sink { suspend fun save(p: Proposal) }
-
-    sealed class Proposed {
-        class Ready(val pending: Pending) : Proposed()
-        data class NeedsReview(val reason: String, val malformed: Boolean) : Proposed()
-        /** The answer came from another model. Discarded, tokens still counted. */
-        data class WrongModel(val got: String?, val message: String) : Proposed()
-    }
 
     /** Why a proposal (as the user may have edited it) cannot be saved, in Arabic, or null when it is fine. The same rules as the add sheet: a positive amount, and a loan needs a person. */
     fun validate(p: Proposal): String? {
@@ -224,50 +160,16 @@ Rules:
     /** A blank card for "add a missing one". It is not valid until the user types an amount. */
     fun blankProposal(today: LocalDate) = Proposal("expense", 0.0, "", null, null, today, "")
 
-    class Pending internal constructor(val proposals: List<Proposal>, private val sink: Sink) {
-        var confirmed: Boolean = false
-            private set
-
-        /**
-         * "Confirm all": saves exactly [final], the cards as the user left them (edited, deleted ones missing, added ones present),
-         * never the original model output. The only place a transaction is handed to the database. Works once.
-         * If any card is invalid nothing is saved and the call fails, so the screen can show what to fix.
-         */
-        suspend fun confirmAll(final: List<Proposal>): Int {
-            check(!confirmed) { "already confirmed" }
-            require(final.isNotEmpty()) { "nothing to save" }
-            final.forEach { p -> validate(p)?.let { throw IllegalArgumentException(it) } }
-            confirmed = true
-            for (p in final) sink.save(p)
-            return final.size
-        }
-    }
-
-    class Session(
-        private val transport: Transport,
-        private val sink: Sink,
-        /** Called for every answer that has a usage block, even a discarded one: those tokens were billed. */
-        private val onUsage: (Usage, Boolean) -> Unit = { _, _ -> },
-        private val onLog: (String) -> Unit = {},
-    ) {
-        /** Asks the model. Proposes only: the [Sink] is not touched here. */
-        suspend fun propose(text: String, today: LocalDate): Proposed {
-            if (text.isBlank()) return Proposed.NeedsReview("الرسالة فاضية", false)
-            val reply = readReply(transport.send(requestBody(today, text)))
-            val ok = reply.result !is Result.WrongModel
-            reply.usage?.let { onUsage(it, ok) }
-            return when (val r = reply.result) {
-                is Result.WrongModel -> {
-                    onLog("Discarded an answer from model '${r.got}' (expected '$MODEL').")
-                    Proposed.WrongModel(r.got, "The answer came from a different model than expected, so it was thrown away. Nothing was saved.")
-                }
-                is Result.NeedsReview -> {
-                    if (r.malformed) onLog("Discarded an answer that was not valid JSON of the expected shape.")
-                    Proposed.NeedsReview(r.reason, r.malformed)
-                }
-                is Result.Proposals -> Proposed.Ready(Pending(r.items, sink))
-            }
-        }
+    /**
+     * "Confirm all": saves exactly [final], the cards as the user left them (edited, deleted ones missing, added ones present),
+     * never the original model output. The only place a transaction is handed to the database.
+     * If any card is invalid nothing is saved and the call fails, so the screen can show what to fix.
+     */
+    suspend fun saveAll(final: List<Proposal>, sink: Sink): Int {
+        require(final.isNotEmpty()) { "nothing to save" }
+        final.forEach { p -> validate(p)?.let { throw IllegalArgumentException(it) } }
+        for (p in final) sink.save(p)
+        return final.size
     }
 }
 

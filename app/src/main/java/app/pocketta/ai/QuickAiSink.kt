@@ -3,6 +3,7 @@ package app.pocketta.ai
 import app.pocketta.core.QuickAi
 import app.pocketta.data.Loan
 import app.pocketta.data.Repo
+import app.pocketta.data.Tags
 import app.pocketta.data.Txn
 import app.pocketta.data.TxType
 
@@ -40,12 +41,12 @@ class QuickAiSink(private val repo: Repo) : QuickAi.Sink {
             "expense" -> repo.saveTxn(
                 Txn(type = TxType.EXPENSE, amount = p.amountEgp, currency = pr.baseCurrency, rate = 1.0, walletId = repo.newRecordWallet(),
                     categoryId = category(p.category, p.note, TxType.EXPENSE) ?: pr.lastCategory.takeIf { it != 0L },
-                    note = p.note.ifBlank { p.category }, epochDay = p.date.toEpochDay())
+                    note = p.note.ifBlank { p.category }, epochDay = p.date.toEpochDay(), tags = Tags.join(Tags.split(p.tags)))
             )
             "income" -> repo.saveTxn(
                 Txn(type = TxType.INCOME, amount = p.amountEgp, currency = pr.baseCurrency, rate = 1.0, walletId = repo.newRecordWallet(),
                     categoryId = category(p.category, p.note, TxType.INCOME) ?: repo.categoryNamed("Other income", TxType.INCOME),
-                    note = p.note.ifBlank { p.category }, epochDay = p.date.toEpochDay())
+                    note = p.note.ifBlank { p.category }, epochDay = p.date.toEpochDay(), tags = Tags.join(Tags.split(p.tags)))
             )
             "loan_received", "loan_given" -> repo.addLoan(
                 p.person?.takeIf { it.isNotBlank() } ?: return, p.type == "loan_given", p.amountEgp, null, p.date, p.dueDate, p.note,

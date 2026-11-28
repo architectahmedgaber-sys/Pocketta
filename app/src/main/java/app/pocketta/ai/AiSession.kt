@@ -1,6 +1,9 @@
 package app.pocketta.ai
 
-import app.pocketta.core.CycleMath
+import android.content.Context
+import app.pocketta.core.Miqrish
+import app.pocketta.core.Planning
+import app.pocketta.core.QuickAi
 import app.pocketta.data.CircleEntity
 import app.pocketta.data.HomeState
 import app.pocketta.data.Repo
@@ -15,35 +18,35 @@ import java.time.LocalDate
 
 private fun p(name: String, type: String, desc: String, required: Boolean = false, choices: List<String> = emptyList()) = AiParam(name, type, desc, required, choices)
 
+/** The shape of one transaction card Miqrish proposes (the same fields the confirm cards edit). */
+private fun transactionsSchema(): JSONObject {
+    val item = JSONObject().put("type", "object")
+        .put(
+            "properties", JSONObject()
+                .put("type", JSONObject().put("type", "string").put("enum", JSONArray(QuickAi.TYPES)))
+                .put("amount_egp", JSONObject().put("type", "number").put("description", "Plain number in the base currency"))
+                .put("category", JSONObject().put("type", "string").put("description", "A category name from the lists"))
+                .put("person", JSONObject().put("type", "string").put("description", "The other person, for loans"))
+                .put("due_date", JSONObject().put("type", "string").put("description", "YYYY-MM-DD, loans only"))
+                .put("date", JSONObject().put("type", "string").put("description", "YYYY-MM-DD"))
+                .put("note", JSONObject().put("type", "string").put("description", "Very short note"))
+                .put("tags", JSONObject().put("type", "string").put("description", "Comma separated project tags, only if the user named one"))
+        )
+        .put("required", JSONArray(listOf("type", "amount_egp", "date")))
+    return JSONObject().put("type", "object")
+        .put("properties", JSONObject().put("transactions", JSONObject().put("type", "array").put("items", item)))
+        .put("required", JSONArray(listOf("transactions")))
+}
+
 val aiTools: List<AiTool> = listOf(
-    AiTool("get_summary", "This month's money picture: income, spent, what is left for flexible spending this month, budget, upcoming payments.", emptyList(), false),
+    AiTool("get_summary", "This month's money picture: income, spent, what is left to spend, budget, upcoming payments.", emptyList(), false),
     AiTool("spent_by_category", "Total spent per category in one month.", listOf(p("months_ago", "integer", "0 = this month, 1 = last month")), false),
     AiTool("list_recent", "The latest transactions with their ids.", listOf(p("limit", "integer", "How many, default 10")), false),
-    AiTool("tag_totals", "Everything saved under tags (projects such as a wedding or a trip): total spent per tag and how it splits by category.", emptyList(), false),
-    AiTool("list_commitments", "Bills, installments, gam'eyas (savings circles) and open loans with amounts, progress and due dates.", emptyList(), false),
-    AiTool("remember", "Save a short fact about the user or their habits so it is remembered next time (for example 'koshary = Food category').", listOf(p("note", "string", "The fact, one short sentence", true)), false),
-    AiTool(
-        "add_expense", "Record money the user spent.",
-        listOf(
-            p("amount", "number", "Amount in the base currency", true), p("note", "string", "What it was, for example koshary", true),
-            p("category", "string", "Category name from the list, if clear"), p("days_ago", "integer", "0 = today, 1 = yesterday"),
-            p("tags", "string", "Comma separated tags (projects) like a wedding, only if the user named one"),
-        ),
-        true,
-    ),
-    AiTool(
-        "add_income", "Record money the user received (salary, side work, gift, gam'eya payout).",
-        listOf(p("amount", "number", "Amount", true), p("note", "string", "What it was", true), p("category", "string", "Income category name"), p("days_ago", "integer", "0 = today"), p("tags", "string", "Comma separated tags (projects), only if the user named one")),
-        true,
-    ),
-    AiTool(
-        "add_loan", "Record a loan. direction 'borrowed' = the user took money from someone (the user owes). direction 'lent' = the user gave money to someone (they owe the user).",
-        listOf(
-            p("person", "string", "The other person", true), p("direction", "string", "borrowed or lent", true, listOf("borrowed", "lent")),
-            p("amount", "number", "Amount", true), p("due_date", "string", "Pay back by, YYYY-MM-DD, if said"),
-        ),
-        true,
-    ),
+    AiTool("tag_totals", "Totals per tag (a project such as a wedding or a trip).", emptyList(), false),
+    AiTool("list_commitments", "Bills, installments, gam'eyas and open loans with amounts, progress and due dates.", emptyList(), false),
+    AiTool("can_afford", "What buying something would do to this month (daily number and money left).", listOf(p("price", "number", "The price", true)), false),
+    AiTool("remember", "Save one short lasting fact about the user or their words, for next time.", listOf(p("note", "string", "The fact, one short sentence", true)), false),
+    AiTool("propose_transactions", "Record money events. The app shows editable cards and the user confirms. Include every event in the message.", emptyList(), true, transactionsSchema()),
     AiTool("pay_installment", "Mark the next installment of a plan as paid.", listOf(p("name", "string", "Installment name", true)), true),
     AiTool("pay_bill", "Mark a bill or subscription as paid now.", listOf(p("name", "string", "Bill name", true)), true),
     AiTool("pay_circle_share", "Mark this month's share of a gam'eya as paid.", listOf(p("name", "string", "Gam'eya name", true)), true),
@@ -57,78 +60,100 @@ val aiTools: List<AiTool> = listOf(
         true,
     ),
     AiTool(
-        "update_transaction", "Change an existing transaction (get the id from list_recent).",
-        listOf(p("id", "integer", "Transaction id", true), p("amount", "number", "New amount"), p("note", "string", "New note"), p("category", "string", "New category name"), p("tags", "string", "Replace the tags with these comma separated tags (empty text removes them)")),
+        "update_transaction", "Change a transaction (id from list_recent).",
+        listOf(p("id", "integer", "Transaction id", true), p("amount", "number", "New amount"), p("note", "string", "New note"), p("category", "string", "New category name"), p("tags", "string", "Replace the tags (comma separated, empty removes them)")),
         true,
     ),
-    AiTool("delete_transaction", "Delete a transaction (get the id from list_recent).", listOf(p("id", "integer", "Transaction id", true)), true),
+    AiTool("delete_transaction", "Delete a transaction (id from list_recent).", listOf(p("id", "integer", "Transaction id", true)), true),
 )
 
+/** What the screen shows on the confirm cards: the proposals and, for each, a warning (for example "you entered this an hour ago") or null. */
+class Review(val items: List<QuickAi.Proposal>, val warnings: List<String?>)
+
+/** The user's key, for the places outside Miqrish that only need to know whether there is one (the Friday card). */
+object AiKey {
+    fun has(context: Context): Boolean = QuickAiStore(context.applicationContext).hasKey()
+}
+
 /**
- * One chat with the assistant. It asks the company's model what to do, runs the tools it picks, and asks the user to confirm before anything is written.
+ * One chat with Miqrish. It asks Claude what to do, runs the tools it picks, and asks the user to confirm before anything is written:
+ * money events through [review] (editable cards), every other change through [confirm].
  */
 class AiSession(
     private val repo: Repo,
     private val cfg: AiConfig,
-    /** Shows what is about to be saved and returns what the user answered. */
+    private val store: QuickAiStore,
+    /** Shows editable cards and returns the cards as the user left them, or null when the user cancelled. */
+    private val review: suspend (Review) -> List<QuickAi.Proposal>?,
+    /** Shows what is about to change and returns what the user answered. */
     private val confirm: suspend (String) -> Boolean,
-    /** Called with each thing the assistant says or does, to show in the chat. */
+    /** Called with each thing Miqrish says or does, to show in the chat. */
     private val show: (role: String, text: String) -> Unit,
 ) {
-    private val history = ArrayList<AiMsg>()
+    private val msgs = ArrayList<AiMsg>()
+    val history: List<AiMsg> get() = msgs
+    fun restore(old: List<AiMsg>) { msgs.clear(); msgs += old }
 
+    /** Sends the message exactly as typed. The date and everything else Miqrish needs are in its instructions. */
     suspend fun send(text: String) {
-        history += AiMsg.User(text)
+        val key = store.key() ?: throw QuickAiHttpError(401)
+        msgs += AiMsg.User(text)
         val system = systemPrompt()
         var rounds = 0
-        while (rounds++ < 8) {
-            val reply = AiClient.chat(cfg, system, history, aiTools)
-            history += AiMsg.Assistant(reply.text, reply.calls)
+        while (rounds++ < 6) {
+            val reply = AiClient.chat(key, system, msgs, aiTools) { u, ok -> store.addUsage(u, ok) }
+            msgs += AiMsg.Assistant(reply.text, reply.calls)
             if (reply.text.isNotBlank()) show("ai", reply.text)
             if (reply.calls.isEmpty()) return
             val results = ArrayList<ToolResult>()
             for (c in reply.calls) {
                 val tool = aiTools.firstOrNull { it.name == c.name }
-                val out = if (tool == null) "Unknown tool"
-                else if (tool.write) {
-                    val what = describe(c.name, c.args)
-                    if (confirm(what)) {
-                        val r = runCatching { run(c.name, c.args) }.getOrElse { "Failed: " + (it.message ?: "error") }
-                        show("done", what)
-                        r
-                    } else "The user said no. Nothing was saved."
-                } else runCatching { run(c.name, c.args) }.getOrElse { "Failed: " + (it.message ?: "error") }
+                val out = when {
+                    tool == null -> "Unknown tool"
+                    c.name == "propose_transactions" -> proposeTransactions(c.args)
+                    tool.write -> {
+                        val what = describe(c.name, c.args)
+                        if (confirm(what)) {
+                            val r = runCatching { run(c.name, c.args) }.getOrElse { "Failed: " + (it.message ?: "error") }
+                            show("done", what)
+                            r
+                        } else "The user said no. Nothing was saved."
+                    }
+                    else -> runCatching { run(c.name, c.args) }.getOrElse { "Failed: " + (it.message ?: "error") }
+                }
                 results += ToolResult(c.id, c.name, out)
             }
-            history += AiMsg.Results(results)
+            msgs += AiMsg.Results(results)
         }
     }
 
     private suspend fun systemPrompt(): String {
-        val p = repo.prefs()
+        val pr = repo.prefs()
         val cats = repo.dao.categories().filter { !it.archived }
-        val exp = cats.filter { it.kind == TxType.EXPENSE && it.parentId == null }.joinToString(", ") { it.name }
-        val inc = cats.filter { it.kind == TxType.INCOME }.joinToString(", ") { it.name }
-        val notes = cfg.notes()
-        return """
-You are Miqrish (مِقرِش), a friendly personal money advisor inside the Pocketta app. Today is ${LocalDate.now()}. Base currency: ${p.baseCurrency}.
-Reply in the user's language. If they write Egyptian Arabic, answer in short, simple Egyptian Arabic. Keep answers short.
+        val exp = cats.filter { it.kind == TxType.EXPENSE && it.parentId == null }.map { it.name }
+        val inc = cats.filter { it.kind == TxType.INCOME }.map { it.name }
+        return Miqrish.systemPrompt(LocalDate.now(), pr.baseCurrency, exp, inc, cfg.notes())
+    }
 
-How Pocketta works:
-- Spending: every expense has an amount, a note and a category. Income: salary, side work, gifts, gam'eya payout, borrowed money.
-- Bills and subscriptions repeat (monthly, yearly...). Installments are fixed monthly payments (valU, credit card plans). A gam'eya is a savings circle: the user pays a monthly share and collects the full payout in their turn month.
-- Loans: 'borrowed' means the user took money and owes it back (it counts as income this month and a payment due later). 'lent' means the user gave money and is owed it back (it leaves their wallet). The Arabic word سلفة / استلفت / واخد سلفة means borrowed; سلّفت / سلّفته means lent. If it is unclear which one the user means, ask before saving.
-- Expense categories: $exp
-- Income categories: $inc
-
-Rules:
-- To record or change anything, call the matching tool. The app shows the user a confirmation first, so call the tool directly instead of asking in words, but only when you have the amount and what it was. If something is missing or unclear, ask one short question.
-- Never invent amounts, ids or names. Use list_recent or list_commitments to find them.
-- Tags (وسوم) mark projects such as a wedding or a trip; set them only when the user names one. For totals per tag call tag_totals.
-- For questions about their money, call get_summary, spent_by_category or list_commitments, then answer from the numbers.
-- When the user corrects you or tells you a habit, call remember with one short sentence.
-${if (notes.isEmpty()) "" else "\nWhat you already know about this user:\n" + notes.joinToString("\n") { "- $it" }}
-        """.trimIndent()
+    /** The money events: shown as cards, saved only after the user confirms them, exactly as edited. */
+    private suspend fun proposeTransactions(args: JSONObject): String {
+        val parsed = QuickAi.parseTransactions(args.toString())
+        if (parsed !is QuickAi.Result.Proposals) {
+            val why = (parsed as QuickAi.Result.NeedsReview).reason
+            return "Not valid ($why). Every transaction needs type, amount_egp and date (YYYY-MM-DD). Fix it and call again, or ask the user."
+        }
+        val now = System.currentTimeMillis()
+        val today = LocalDate.now().toEpochDay()
+        val recent = repo.dao.txns(today - 1, today + 1).map { Miqrish.Recent(it.type.lowercase(), it.base, it.note, it.createdAt) }
+        val warnings = parsed.items.map { pr -> Miqrish.duplicateOf(pr, recent, now)?.let { "شبه مصروف سجلته من شوية (${it.note.ifBlank { "نفس المبلغ" }}). تأكد إنه مش تكرار." } }
+        val final = review(Review(parsed.items, warnings)) ?: return "The user cancelled. Nothing was saved."
+        return try {
+            val n = QuickAi.saveAll(final, QuickAiSink(repo))
+            show("done", "اتسجل $n")
+            "Saved $n: " + final.joinToString("; ") { "${it.type} ${money(it.amountEgp)} ${it.person ?: it.note}".trim() }
+        } catch (e: Exception) {
+            "Could not save: " + (e.message ?: "error")
+        }
     }
 
     private fun d(a: JSONObject, k: String): Double? = if (a.has(k) && !a.isNull(k)) a.optDouble(k).takeIf { !it.isNaN() } else null
@@ -140,11 +165,6 @@ ${if (notes.isEmpty()) "" else "\nWhat you already know about this user:\n" + no
 
     /** One plain sentence about what a write tool is going to do. */
     private fun describe(name: String, a: JSONObject): String = when (name) {
-        "add_expense" -> "Record an expense: ${money(d(a, "amount") ?: 0.0)} · ${s(a, "note")}" + s(a, "category").let { if (it.isEmpty()) "" else " · $it" } + s(a, "tags").let { if (it.isEmpty()) "" else " · #$it" } +
-            (n(a, "days_ago") ?: 0).let { if (it > 0) " · $it days ago" else "" }
-        "add_income" -> "Record income: ${money(d(a, "amount") ?: 0.0)} · ${s(a, "note")}" + s(a, "category").let { if (it.isEmpty()) "" else " · $it" }
-        "add_loan" -> if (s(a, "direction") == "lent") "Record a loan you gave: ${money(d(a, "amount") ?: 0.0)} to ${s(a, "person")} (they owe you)"
-        else "Record a loan you took: ${money(d(a, "amount") ?: 0.0)} from ${s(a, "person")} (you owe)" + s(a, "due_date").let { if (it.isEmpty()) "" else " · pay back by $it" }
         "pay_installment" -> "Mark the next installment of ${s(a, "name")} as paid"
         "pay_bill" -> "Mark ${s(a, "name")} as paid"
         "pay_circle_share" -> "Mark your share of ${s(a, "name")} as paid"
@@ -209,29 +229,15 @@ ${if (notes.isEmpty()) "" else "\nWhat you already know about this user:\n" + no
                 })
                 return o.toString()
             }
-            "remember" -> { cfg.addNote(s(a, "note")); return "Saved." }
-            "add_expense" -> {
-                val amount = d(a, "amount")?.takeIf { it > 0 } ?: return "Missing amount"
-                val note = s(a, "note")
-                val p = repo.prefs()
-                val cat = categoryId(s(a, "category"), TxType.EXPENSE) ?: repo.guessCategory(note, TxType.EXPENSE) ?: p.lastCategory.takeIf { it != 0L }
-                val id = repo.saveTxn(Txn(type = TxType.EXPENSE, amount = amount, currency = p.baseCurrency, rate = 1.0, walletId = repo.newRecordWallet(), categoryId = cat, note = note, epochDay = day(a).toEpochDay(), tags = Tags.join(Tags.parse(s(a, "tags")))))
-                return "Saved expense #$id"
+            "can_afford" -> {
+                val price = d(a, "price")?.takeIf { it > 0 } ?: return "Missing price"
+                val h = repo.home(); val b = h.budget; val pr = repo.prefs()
+                val r = Planning.canAfford(price, b.dailyAllowance, b.left, b.daysLeft, pr.goalAmount, pr.goalSaved, pr.savingsPerMonth)
+                return "Verdict ${r.verdict} (YES fits, TIGHT fits but squeezes the days, NO does not fit this month). Price ${money(price)}; daily number ${money(r.dailyBefore)} -> ${money(r.dailyAfter)}; " +
+                    "left this month ${money(r.leftBefore)} -> ${money(r.leftAfter)}; shortfall ${money(r.shortfall)}; days left ${b.daysLeft}" +
+                    (r.goalDelayMonths?.let { "; the savings goal moves back $it months if the shortfall comes from savings" } ?: "")
             }
-            "add_income" -> {
-                val amount = d(a, "amount")?.takeIf { it > 0 } ?: return "Missing amount"
-                val p = repo.prefs()
-                val cat = categoryId(s(a, "category"), TxType.INCOME) ?: repo.categoryNamed("Other income", TxType.INCOME)
-                val id = repo.saveTxn(Txn(type = TxType.INCOME, amount = amount, currency = p.baseCurrency, rate = 1.0, walletId = repo.newRecordWallet(), categoryId = cat, note = s(a, "note"), epochDay = day(a).toEpochDay(), tags = Tags.join(Tags.parse(s(a, "tags")))))
-                return "Saved income #$id"
-            }
-            "add_loan" -> {
-                val amount = d(a, "amount")?.takeIf { it > 0 } ?: return "Missing amount"
-                val person = s(a, "person").ifEmpty { return "Missing person" }
-                val lent = s(a, "direction") == "lent"
-                repo.addLoan(person, lent, amount, null, LocalDate.now(), date(s(a, "due_date")), "")
-                return if (lent) "Saved: $person owes the user ${money(amount)}" else "Saved: the user owes $person ${money(amount)}"
-            }
+            "remember" -> { val note = s(a, "note"); cfg.addNote(note); show("done", "🧠 " + note); return "Saved." }
             "pay_installment" -> {
                 val i = dao.installments().firstOrNull { it.name.contains(s(a, "name"), true) || s(a, "name").contains(it.name, true) } ?: return "No installment with that name"
                 repo.payInstallment(i); return "Marked ${i.name} paid"
@@ -276,15 +282,15 @@ ${if (notes.isEmpty()) "" else "\nWhat you already know about this user:\n" + no
 
 /** The Friday summary written by the user's own AI key: three short lines. Returns null without a key or when the company refuses. */
 object AiWeekly {
-    suspend fun summary(cfg: AiConfig, currency: String, spent: Double, previous: Double, top: String?, topAmount: Double, flexLeft: Double, flexTotal: Double, arabic: Boolean): String? {
-        if (cfg.key().isBlank()) return null
+    suspend fun summary(store: QuickAiStore, currency: String, spent: Double, previous: Double, top: String?, topAmount: Double, flexLeft: Double, flexTotal: Double, arabic: Boolean): String? {
+        val key = store.key() ?: return null
         val system = "You are Miqrish (مِقرِش), a friendly money advisor inside the Pocketta app. Write the Friday summary in " +
             (if (arabic) "short, simple Egyptian Arabic" else "plain English") +
             ". Exactly three short lines: 1) how much was spent in the last 7 days (compare with the 7 days before if given), 2) the biggest category, 3) one practical tip. No greeting, no markdown, no lists."
         val text = "Currency $currency. Last 7 days: spent ${Math.round(spent)}" + (if (previous > 0) ", the 7 days before: ${Math.round(previous)}" else "") +
             ". Biggest category: ${top ?: "none"}" + (if (topAmount > 0) " (${Math.round(topAmount)})" else "") +
             ". Flexible money left this month: ${Math.round(flexLeft)} of ${Math.round(flexTotal)}."
-        return runCatching { AiClient.chat(cfg, system, listOf(AiMsg.User(text)), emptyList()).text.trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+        return runCatching { AiClient.chat(key, system, listOf(AiMsg.User(text)), emptyList()) { u, ok -> store.addUsage(u, ok) }.text.trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 }
 
@@ -302,7 +308,7 @@ object AiWeeklyStore {
         if (p.weeklyAiWeek == key && p.weeklyAiText.isNotBlank()) return p.weeklyAiText
         if (!generate || !p.weeklyAiOn || w.spent <= 0 || failedWeek == key) return null
         val b = s.budget
-        val text = AiWeekly.summary(AiConfig(context), p.baseCurrency, w.spent, w.previous, w.topCategory, w.topAmount, b.flexLeft, b.flexTotal, p.lang == "AR")
+        val text = AiWeekly.summary(QuickAiStore(context.applicationContext), p.baseCurrency, w.spent, w.previous, w.topCategory, w.topAmount, b.flexLeft, b.flexTotal, p.lang == "AR")
         if (text == null) { failedWeek = key; return null }
         repo.set("weeklyAiWeek", key)
         repo.set("weeklyAiText", text)

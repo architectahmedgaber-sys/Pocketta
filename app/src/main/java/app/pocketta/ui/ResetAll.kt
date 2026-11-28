@@ -111,7 +111,7 @@ fun ResetAllCard(repo: Repo, prefs: Prefs) {
                                 runCatching { CloudSync.deleteCloud() }
                                 CloudSync.signOut()
                             }
-                            AiConfig(context).clearNotes()
+                            AiConfig(context).also { it.clearNotes(); it.clearChat() }
                             repo.resetAll()
                             busy = false
                             step = 0
