@@ -311,7 +311,7 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                         )
                     }
                 }
-                val listen = rememberVoiceInput(prefs.lang, onText = { noteField = it }, onMessage = { scanState = it.ifBlank { null } })
+                val listen = rememberVoiceInput(prefs.lang, onText = { noteField = it }, onMessage = { scanState = it.ifBlank { null } }, allowOnline = true)
                 val micButton: (@Composable () -> Unit)? = if (editing == null) { { TextButton(onClick = { listen() }) { Text("🎤") } } } else null
                 OutlinedTextField(
                     value = noteField,

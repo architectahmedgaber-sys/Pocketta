@@ -123,7 +123,7 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                         Text(cycle.end.format(monthFmt) + " " + cycle.end.year, style = MaterialTheme.typography.titleLarge)
                         Text("${cycle.start.format(dayFmt)} → ${cycle.end.format(dayFmt)}", style = MaterialTheme.typography.bodySmall)
                     }
-                    IconButton(onClick = { if (offset > -3) offset-- }, enabled = offset > -3) {
+                    IconButton(onClick = { if (offset > -12) offset-- }, enabled = offset > -12) {
                         Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month")
                     }
                     IconButton(onClick = { nav.open(Route.Search) }) { Icon(Icons.Filled.Search, contentDescription = "Search") }
