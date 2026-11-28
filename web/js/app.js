@@ -749,7 +749,7 @@ function spend() {
   ui.shareData = { month: `${C.fmtMonth(cycle.end)} ${C.ymd(cycle.end).y}`, currency: base(), spent, income, previousSpent: prevExp.reduce((a, t) => a + R.base(t), 0), categories: perList.map(([k, v]) => [nameOf(k), v]) };
   let html = `<div class="month-nav"><button class="icon-btn" data-act="spend-prev" aria-label="Previous month">${icon('left')}</button>
     <div class="center"><div class="mid">${C.fmtMonth(cycle.end)} ${C.ymd(cycle.end).y}</div><div class="small">${C.fmtDay(cycle.start)} → ${C.fmtDay(cycle.end)}</div></div>
-    <button class="icon-btn" data-act="spend-next" ${ui.spendOffset <= -3 ? 'disabled' : ''} aria-label="Next month">${icon('right')}</button>
+    <button class="icon-btn" data-act="spend-next" ${ui.spendOffset <= -12 ? 'disabled' : ''} aria-label="Next month">${icon('right')}</button>
     <button class="btn text" data-act="open" data-r="searchPage">Search</button>
     <button class="btn text" data-act="open" data-r="reportPage">Report ›</button>
     ${spent > 0 ? `<button class="btn text" data-act="share-month">Share</button>` : ''}</div>
@@ -878,7 +878,7 @@ function reportPage() {
   ui.shareData = { month: monthName, currency: cur, spent: r.spent, income: r.income, previousSpent: r.prevSpent, categories: Object.entries(per).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k || 'No category', v]) };
   let html = topbar('Monthly report') + `<main class="page"><div class="month-nav"><button class="icon-btn" data-act="spend-prev" aria-label="Previous month">${icon('left')}</button>
     <div class="center"><div class="mid">Report ${esc(C.fmtMonth(cycle.end))}</div><div class="small">${C.fmtDay(cycle.start)} → ${C.fmtDay(cycle.end)}</div></div>
-    <button class="icon-btn" data-act="spend-next" ${ui.spendOffset <= -3 ? 'disabled' : ''} aria-label="Next month">${icon('right')}</button></div>`;
+    <button class="icon-btn" data-act="spend-next" ${ui.spendOffset <= -12 ? 'disabled' : ''} aria-label="Next month">${icon('right')}</button></div>`;
   const sign = r.net >= 0 ? '+' : '−';
   html += card(`<div class="rp-top"><div><div class="hero-t">Spent</div><div class="hero-n"><span>${money(r.spent)}</span></div></div>
     <div class="rp-inc"><div class="hero-t">Income</div><div class="rp-n">${money(r.income)}</div></div></div>
@@ -2873,7 +2873,7 @@ const actions = {
   'cm-next': () => { ui.cmOffset = Math.max(0, (ui.cmOffset || 0) - 1); render(); },
   'open-catmonth': (el) => { ui.cmKey = el.dataset.key; ui.cmOffset = Math.max(0, ui.spendOffset || 0); go('catMonth'); },
   'spend-prev': () => { ui.spendOffset++; ui.spendFilter = null; render(); },
-  'spend-next': () => { if (ui.spendOffset > -3) { ui.spendOffset--; ui.spendFilter = null; render(); } },
+  'spend-next': () => { if (ui.spendOffset > -12) { ui.spendOffset--; ui.spendFilter = null; render(); } },
   'spend-filter': (el) => { ui.spendFilter = String(ui.spendFilter) === el.dataset.k ? null : el.dataset.k; render(); },
   'edit-bill': (el) => billEditor(R.byId(R.data.bills, +el.dataset.id)),
   'pay-bill': (el) => { const b = R.byId(R.data.bills, +el.dataset.id); if (!b) return; if (b.variable) payVariableBill(b); else payWithUndo(`${b.name} paid`, () => R.payBill(b)); },
