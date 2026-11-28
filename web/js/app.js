@@ -578,13 +578,44 @@ function piggyTargetSheet() {
     onSave: (root) => R.setSetting('piggyTarget', Math.max(0, num(root, 'amount'))),
   });
 }
+/** Gold lives next to the piggy bank: what you hold, what it is worth, and buy / sell buttons that move the account balance. */
+function goldPiggyCard() {
+  const s = R.S(), buys = s.goldBuys || [], sum = C.goldSummary(buys, s.gold || {}), cur = esc(base());
+  const grams = buys.reduce((a, b) => a + b.grams, 0);
+  let html = label('My gold');
+  if (!buys.length) html += `<div class="small">No gold yet. Tap Bought gold when you buy some, and the money comes out of your balance.</div>`;
+  else {
+    html += `<div class="mid"><bdi>${C.fmt(grams)} g</bdi></div>`;
+    if (sum) html += `<div class="small">Worth ${money(sum.value)} ${cur} today · Paid ${money(sum.cost)}</div><div class="${sum.profit >= 0 ? 'good-t' : 'bad-t'} b">${sum.profit >= 0 ? 'Profit' : 'Loss'} ${money(Math.abs(sum.profit))} ${cur}</div>`;
+    else html += `<div class="small">Today's gold price isn't downloaded yet.</div>`;
+    html += ['24', '21', '18'].map((k) => (C.goldGramsOf(buys, k) > 0 ? `<div class="small">Karat ${k} · ${C.fmt(C.goldGramsOf(buys, k))} g</div>` : '')).join('');
+  }
+  html += `<div class="btns"><button class="btn filled" data-act="gold-buy">Bought gold</button><button class="btn tonal" data-act="gold-sell" ${grams > 0 ? '' : 'disabled'}>Sold gold</button></div>`;
+  return card(html);
+}
+function goldSheet(dir) {
+  const s = R.S(), price = (s.gold || {})['21'];
+  sheet({
+    title: dir > 0 ? 'Bought gold' : 'Sold gold',
+    body: chips('gkarat', [['24', 'Karat 24'], ['21', 'Karat 21'], ['18', 'Karat 18']], '21') +
+      numField('gGrams', 'Grams', null) + numField('gPrice', dir > 0 ? 'Price per gram' : 'Sold at, per gram', price ? Math.round(price * 100) / 100 : null, { suffix: base() }) +
+      (dir > 0 ? `<label class="switch-row"><span>Take it from my balance</span><input type="checkbox" name="gFrom" checked></label><div class="small">Switch it off to only write the gold down (a gift, or gold you already had).</div>`
+        : `<div class="small">The money is added to your balance, and the grams leave your gold (oldest first).</div>`),
+    onSave: (root) => {
+      const g = num(root, 'gGrams'), pr = num(root, 'gPrice'), k = chipVal(root, 'gkarat') || '21';
+      if (!(g > 0) || !(pr > 0)) return 'Type the grams and the price per gram';
+      if (dir > 0) R.buyGold({ karat: k, grams: g, price: pr, fromBalance: root.querySelector('[name=gFrom]').checked });
+      else if (!R.sellGold({ karat: k, grams: g, price: pr })) return "You don't have that many grams of this karat.";
+    },
+  });
+}
 function piggyPage() {
   const s = R.S(), hist = s.piggy || [], total = C.piggyTotal(hist), months = C.piggyMonths(hist, C.todayEpoch());
   const avg = C.piggyAverage(months);
   const hero = card(`${label('In your piggy bank')}<div class="huge">${money(total)} ${esc(base())}</div>
     ${avg != null ? `<div class="small">Saved over ${months.length} months, about ${money(avg)} a month</div>` : ''}
     <div class="btns"><button class="btn filled" data-act="piggy-in">Put in</button><button class="btn tonal" data-act="piggy-out" ${total > 0 ? '' : 'disabled'}>Take out</button></div>`, 'primary');
-  let body = hero;
+  let body = hero + goldPiggyCard();
   const cover = C.coverMonths(total, R.monthlySpend());
   if (cover != null) body += card(`${label('How long it lasts')}<div class="mid">Your piggy bank covers ${cover} months of your spending</div><div class="small">You spend about ${money(R.monthlySpend())} a month</div>`);
   body += card(`<div class="row-flex"><div class="grow">${label('Automatic piggy bank')}<div class="small">${s.piggyAuto > 0 ? `<b>${money(s.piggyAuto)} ${esc(base())}</b> each month, after you say yes` : s.piggyAutoPct > 0 ? `<b>${s.piggyAutoPct}%</b> of the salary each month, after you say yes` : 'Off. Choose an amount and Pocketta asks you when the salary arrives.'}</div></div><button class="btn tonal" data-act="piggy-auto">Set</button></div>`);
@@ -963,7 +994,7 @@ function spendList(txns) {
 
 function txnRow(t) {
   const cat = R.byId(R.data.categories, t.categoryId);
-  const title = (t.source === 'PIGGY' ? '🐷 ' : '') + (t.note || cat?.name || (t.type === 'TRANSFER' ? 'Transfer' : '—'));
+  const title = (t.source === 'PIGGY' ? (t.sourceId === R.GOLD_BUCKET ? '🪙 ' : '🐷 ') : '') + (t.note || cat?.name || (t.type === 'TRANSFER' ? 'Transfer' : '—'));
   const tagText = R.tagsOf(t).map((g) => `#${g}`).join(' ');
   const extra = [t.need === 'NEED' ? 'Need' : t.need === 'WANT' ? 'Want' : '', t.how === 'CASH' ? 'Cash' : t.how === 'CARD' ? 'Card' : t.how === 'WALLET' ? 'Wallet' : '', t.where || ''].filter(Boolean);
   const sub = t.type === 'TRANSFER' ? 'Transfer' : R.categoryLabel(t.categoryId) + (tagText ? ` · ${tagText}` : '') + (extra.length ? ` · ${extra.join(' · ')}` : '');
@@ -2183,7 +2214,6 @@ function risesCard(d) {
 // ---------- Everything I own ----------
 
 function wealthEntry() {
-  R.recordWealth();
   const w = R.wealth();
   return card(`${label('Everything I own')}<div class="row-flex"><div class="big grow">${money(w.total)} ${esc(base())}</div><span class="chev">›</span></div>${w.dollars != null ? `<div class="small">≈ $${money(w.dollars)}</div>` : ''}`, 'tap', 'data-act="open" data-r="wealthPage"');
 }
@@ -2193,7 +2223,6 @@ function sparkline(values) {
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" aria-hidden="true"><polyline fill="none" stroke="var(--primary)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" points="${pts.map((p) => p.join(',')).join(' ')}"/><circle cx="${pts[pts.length - 1][0]}" cy="${pts[pts.length - 1][1]}" r="5" fill="var(--primary)"/></svg>`;
 }
 function wealthPage() {
-  R.recordWealth();
   const w = R.wealth(), cur = base(), today = C.todayEpoch();
   const ln = (l, v, tone = '') => `<div class="pline"><span>${esc(l)}</span><span class="${tone} b">${esc(v)}</span></div>`;
   let total = `${label('Total')}<div class="huge">${money(w.total)} ${esc(cur)}</div><div class="gap8"></div>` + ln('Money I have', `${money(w.cash)} ${cur}`) + (w.piggyHeld > 0 ? ln('In my piggy bank', `${money(w.piggyHeld)} ${cur}`) : '') + ln("Gold I bought, at today's price", `${money(w.gold)} ${cur}`);
@@ -2201,7 +2230,7 @@ function wealthPage() {
   if (w.goldGrams != null) total += ln('In gold (21k)', `${C.fmt(Math.round(w.goldGrams * 10) / 10)} g`);
   if (w.dollars == null && w.goldGrams == null) total += `<div class="small">Turn on today's rates in Currencies & gold to see dollars and gold</div>`;
   let time = label('Over time');
-  if (w.history.length < 2) time += `<div class="small">Come back in a few days. Pocketta saves your total once a day and draws the line here.</div>`;
+  if (w.history.length < 2) time += `<div class="small">Nothing to draw yet.</div>`;
   else {
     time += sparkline(w.history.map((p) => p[1]));
     for (const [l, d] of [['Last 7 days', 7], ['Last 30 days', 30], ['Last 90 days', 90]]) {
@@ -2376,7 +2405,7 @@ function currencyPage() {
 function goldCard() {
   const s = R.S(), buys = s.goldBuys || [], sum = C.goldSummary(buys, s.gold), cur = esc(s.baseCurrency);
   const tone = (v) => (v >= 0 ? 'good-t' : 'bad-t');
-  let html = label('My gold') + `<div class="small">Write down gold you bought to see your profit or loss against today's price.</div>`;
+  let html = label('My gold') + `<div class="small">Your gold and its profit or loss against today's price. Buy and sell in the piggy bank.</div>`;
   if (sum) {
     html += `<div class="mid ${tone(sum.profit)}">${sum.profit >= 0 ? 'Profit' : 'Loss'} ${money(Math.abs(sum.profit))} ${cur}</div>
       <div class="small ${tone(sum.profit)}"><bdi>${sum.profit >= 0 ? '+' : '−'}${C.fmt(Math.abs(Math.round(sum.percent * 10) / 10))}%</bdi></div>
@@ -2388,8 +2417,7 @@ function goldCard() {
       ${pr == null ? '' : `<div class="small ${tone(pr)}">${pr >= 0 ? 'Profit' : 'Loss'} ${money(Math.abs(pr))} ${cur}</div>`}</div>
       <button class="btn text" data-act="gold-del" data-i="${i}">Remove</button></div>`;
   }).join('');
-  html += chips('gkarat', [['24', 'Karat 24'], ['21', 'Karat 21'], ['18', 'Karat 18']], '21') +
-    `<div class="two">${numField('gGrams', 'Grams', null)}${numField('gPrice', 'Price per gram', null, { suffix: s.baseCurrency })}</div><button class="btn filled" data-act="gold-add">Add gold</button>`;
+  html += `<button class="btn filled" data-act="open" data-r="piggyPage">Bought or sold gold? Go to the piggy bank</button>`;
   return card(html);
 }
 
@@ -2742,6 +2770,8 @@ const actions = {
   'plan-pct': (el) => { ui.plan.pct = +el.dataset.val; $('#sim-out').innerHTML = simOut(); },
   'conv-swap': () => { const { from, to } = convCompute(); ui.conv.from = to[0]; ui.conv.to = from[0]; render(); },
   'goal-add': () => goalSheet(),
+  'gold-buy': () => goldSheet(1),
+  'gold-sell': () => goldSheet(-1),
   'piggy-in': () => piggySheet(1),
   'piggy-out': () => piggySheet(-1),
   'goal-new': () => goalEditSheet(null),
@@ -2791,12 +2821,6 @@ const actions = {
   'pig-auto-no': () => R.piggyAutoAnswer(false),
   'month-skip': () => { if (ui.monthEnd) R.setSetting('monthEndDismissed', ui.monthEnd.key); },
   'toggle-monthend': (el) => R.setSetting('monthEndReminder', el.checked),
-  'gold-add': () => {
-    const root = $('#cur');
-    const g = num(root, 'gGrams'), pr = num(root, 'gPrice'), k = chipVal(root, 'gkarat') || '21';
-    if (!(g > 0) || !(pr > 0)) return toast('Type the grams and the price per gram');
-    R.setSetting('goldBuys', [...R.S().goldBuys, { karat: k, grams: g, price: pr, day: C.todayEpoch() }]);
-  },
   'gold-del': (el) => R.setSetting('goldBuys', R.S().goldBuys.filter((_, i) => i !== +el.dataset.i)),
   'share-month': () => shareMonth(ui.shareData).then((r) => { if (r === 'saved') toast('Picture saved'); }).catch(() => toast("Couldn't make the picture")),
   'toggle-auto': (el) => { R.setSetting('autoRates', el.checked); if (el.checked) R.refreshRates(true); },

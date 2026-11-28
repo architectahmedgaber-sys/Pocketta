@@ -315,7 +315,7 @@ fun CurrenciesScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                     }) { Text(if (refreshing) "Updating..." else "Update now") }
                 }
             }
-            GoldSection(repo, prefs)
+            GoldSection(repo, nav, prefs)
             SectionCard {
                 Label("Your own rates")
                 Text("A rate you type here always wins over the internet one.", style = MaterialTheme.typography.bodySmall)
@@ -434,17 +434,14 @@ fun OnboardingScreen(repo: Repo, onDone: () -> Unit) {
 
 /** Gold you bought: grams and the price you paid, with profit or loss against today's price. */
 @Composable
-private fun GoldSection(repo: Repo, prefs: Prefs) {
+private fun GoldSection(repo: Repo, nav: Nav, prefs: Prefs) {
     val scope = rememberCoroutineScope()
-    var karat by remember { mutableStateOf("21") }
-    var grams by remember { mutableStateOf("") }
-    var price by remember { mutableStateOf("") }
     val buys = prefs.goldBuys
     val summary = app.pocketta.core.Gold.summary(buys, prefs.gold)
     fun save(list: List<app.pocketta.core.GoldBuy>) { scope.launch { repo.set("goldBuys", app.pocketta.core.Gold.format(list)) } }
     SectionCard {
         Label("My gold")
-        Text("Write down gold you bought to see your profit or loss against today's price.", style = MaterialTheme.typography.bodySmall)
+        Text("Your gold and its profit or loss against today's price. Buy and sell in the piggy bank.", style = MaterialTheme.typography.bodySmall)
         if (summary != null) {
             Gap(4)
             val up = summary.profit >= 0
@@ -479,21 +476,7 @@ private fun GoldSection(repo: Repo, prefs: Prefs) {
             }
         }
         Gap(8)
-        Choices(listOf("24", "21", "18"), karat, { "Karat $it" }, { karat = it })
-        Gap(4)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NumberField("Grams", grams, { grams = it }, Modifier.weight(1f))
-            NumberField("Price per gram", price, { price = it }, Modifier.weight(1f), suffix = prefs.baseCurrency)
-        }
-        val g = parseNumber(grams)
-        val pr = parseNumber(price)
-        Button(
-            enabled = g != null && g > 0 && pr != null && pr > 0,
-            onClick = {
-                save(buys + app.pocketta.core.GoldBuy(karat, g ?: 0.0, pr ?: 0.0, LocalDate.now().toEpochDay()))
-                grams = ""; price = ""
-            },
-        ) { Text("Add gold") }
-        prefs.gold[karat]?.let { Text("Today's price per gram: ${Money.short(it)} ${prefs.baseCurrency}", style = MaterialTheme.typography.bodySmall) }
+        Button(onClick = { nav.open(Route.Piggy) }) { Text("Bought or sold gold? Go to the piggy bank") }
+        prefs.gold["21"]?.let { Text("Today's price per gram (karat 21): ${Money.short(it)} ${prefs.baseCurrency}", style = MaterialTheme.typography.bodySmall) }
     }
 }

@@ -856,7 +856,9 @@ export function planData(today = C.todayEpoch()) {
 export function balances() {
   const m = {};
   for (const w of data.wallets) m[w.id] = w.opening * rateOf(w.currency);
+  const today = C.todayEpoch();
   for (const t of data.txns) {
+    if (t.epochDay > today) continue; // not happened yet
     if (t.type === 'EXPENSE') m[t.walletId] = (m[t.walletId] || 0) - base(t);
     else if (t.type === 'INCOME') m[t.walletId] = (m[t.walletId] || 0) + base(t);
     else { m[t.walletId] = (m[t.walletId] || 0) - base(t); if (t.toWalletId) m[t.toWalletId] = (m[t.toWalletId] || 0) + base(t); }
@@ -878,29 +880,35 @@ export function dueSoon(today = C.todayEpoch()) {
   return upcoming(today + 31).filter((u) => u.due - today <= (u.remind ?? 1));
 }
 
-/** What you own: wallets, gold you bought at today's price, and how it looks in dollars and gold. */
+/** What you own: the account balance, the piggy bank, and gold at today's price, also in dollars and gold. */
 export function wealth() {
   const s = S();
+  const today = C.todayEpoch();
   const bal = balances();
   const cash = Object.values(bal).reduce((a, v) => a + v, 0);
   const gs = C.goldSummary(s.goldBuys || [], s.gold || {});
   const gold = gs ? gs.value : 0;
-  const piggyHeld = data.txns.reduce((a, t) => a + (t.source === 'PIGGY' ? base(t) : t.source === 'PIGGYOUT' ? -base(t) : 0), 0);
+  // Piggy money is already out of the account balance, so it is added back once. Gold has its own line.
+  const inPiggy = (t) => t.epochDay <= today && t.sourceId !== GOLD_BUCKET;
+  const piggyHeld = data.txns.reduce((a, t) => a + (!inPiggy(t) ? 0 : t.source === 'PIGGY' ? base(t) : t.source === 'PIGGYOUT' ? -base(t) : 0), 0);
   const total = cash + piggyHeld + gold;
   const usd = s.rates.USD || s.onlineRates.USD;
-  const cycle = C.cycleFor(C.todayEpoch(), s.cycleStart);
+  const cycle = C.cycleFor(today, s.cycleStart);
   const salaryComing = s.salary > 0 && !data.txns.some((t) => t.source === 'SALARY' && cycle.contains(t.epochDay)) && salaryDateIn(cycle, s.salaryDay) != null ? s.salary : 0;
-  return { cash, piggyHeld, gold, total, salaryComing, dollars: usd > 0 ? total / usd : null, goldGrams: s.gold && s.gold['21'] > 0 ? total / s.gold['21'] : null, history: s.wealthHistory || [] };
+  return { cash, piggyHeld, gold, total, salaryComing, dollars: usd > 0 ? total / usd : null, goldGrams: s.gold && s.gold['21'] > 0 ? total / s.gold['21'] : null, history: wealthHistory(today) };
 }
-/** Saves today's total once a day (a later call the same day replaces it). */
-export function recordWealth(today = C.todayEpoch()) {
-  if (!S().onboarded) return;
-  const w = wealth();
-  const old = S().wealthHistory || [];
-  const next = C.recordWealth(old, today, w.total);
-  if (JSON.stringify(next) === JSON.stringify(old)) return;
-  data.settings.wealthHistory = next;
-  persist();
+/** The chart is worked out from the account (not from saved snapshots), so a balance you fix by hand moves the whole line and nothing jumps. */
+function wealthHistory(today) {
+  const s = S();
+  const opening = data.wallets.reduce((a, w) => a + w.opening * rateOf(w.currency), 0);
+  const moves = [];
+  for (const t of data.txns) {
+    if ((t.source === 'PIGGY' || t.source === 'PIGGYOUT') && t.sourceId !== GOLD_BUCKET) continue; // into the piggy bank: you still own it
+    if (t.type === 'EXPENSE') moves.push([t.epochDay, -base(t)]);
+    else if (t.type === 'INCOME') moves.push([t.epochDay, base(t)]);
+  }
+  for (const b of s.goldBuys || []) if (s.gold && s.gold[b.karat]) moves.push([b.day || 0, b.grams * s.gold[b.karat]]);
+  return C.wealthDerive(opening, moves, today);
 }
 
 // ---------- Category limits and spending level ----------
@@ -957,7 +965,7 @@ export function piggyAdd(amount) {
 }
 /** Moves [amount] into (or out of) the piggy bank and the goal it belongs to. goalId: -1 = general piggy, 0 = main goal, n = extra goal. */
 function piggyApply(goalId, amount) {
-  if (!amount) return;
+  if (!amount || goalId === GOLD_BUCKET) return;
   if (goalId === 0) data.settings.goalSaved = Math.max((S().goalSaved || 0) + amount, 0);
   else if (goalId > 0) data.settings.goals = (S().goals || []).map((g) => (g.id === goalId ? { ...g, saved: Math.max(g.saved + amount, 0) } : g));
   data.settings.piggy = C.piggyAdd(S().piggy || [], C.todayEpoch(), amount);
@@ -986,6 +994,36 @@ export function takeFromPiggy({ amount, goalId = -1, epochDay = C.todayEpoch() }
   if (!(amount > 0)) return false;
   data.txns.push(txn({ type: 'INCOME', amount, walletId: defaultWallet(), categoryId: piggyCategory('INCOME'), note: 'From piggy bank', epochDay, source: 'PIGGYOUT', sourceId: goalId }));
   piggyApply(goalId, -amount);
+  changed();
+  return true;
+}
+/** Gold bought or sold is a PIGGY / PIGGYOUT record with this sourceId: saved like the piggy bank, but it never touches the piggy bank's own total. */
+export const GOLD_BUCKET = -2;
+function goldCategory(kind) {
+  const name = kind === 'INCOME' ? 'Gold sold' : 'Gold';
+  ensureSeeded();
+  let id = categoryNamed(name, kind);
+  if (id == null) {
+    id = nextId();
+    data.categories.push({ id, name, parentId: null, kind, monthlyLimit: 0, sort: 99, archived: false });
+  }
+  return id;
+}
+/** Bought gold: written down, and (unless it was a gift or old gold) the money leaves the account. Saved, not spent. */
+export function buyGold({ karat, grams, price, fromBalance = true, epochDay = C.todayEpoch() }) {
+  if (!(grams > 0) || !(price > 0)) return false;
+  data.settings.goldBuys = [...(S().goldBuys || []), { karat, grams, price, day: epochDay }];
+  if (fromBalance) data.txns.push(txn({ type: 'EXPENSE', amount: grams * price, walletId: defaultWallet(), categoryId: goldCategory('EXPENSE'), note: `Gold bought: ${C.fmt(grams)} g karat ${karat}`, epochDay, source: 'PIGGY', sourceId: GOLD_BUCKET }));
+  changed();
+  return true;
+}
+/** Sold gold: the grams leave the list (oldest first) and the money comes into the account. False when you hold less. */
+export function sellGold({ karat, grams, price, epochDay = C.todayEpoch() }) {
+  if (!(grams > 0) || !(price > 0)) return false;
+  const r = C.goldSell(S().goldBuys || [], karat, grams);
+  if (!r) return false;
+  data.settings.goldBuys = r.buys;
+  data.txns.push(txn({ type: 'INCOME', amount: grams * price, walletId: defaultWallet(), categoryId: goldCategory('INCOME'), note: `Gold sold: ${C.fmt(grams)} g karat ${karat}`, epochDay, source: 'PIGGYOUT', sourceId: GOLD_BUCKET }));
   changed();
   return true;
 }

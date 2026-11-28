@@ -25,6 +25,7 @@ import app.pocketta.core.CsvExport
 import app.pocketta.ui.categoryLabel as csvCategoryLabel
 import app.pocketta.core.InstallmentPlan
 import app.pocketta.core.Gold
+import app.pocketta.core.GoldBuy
 import app.pocketta.core.GoalList
 import app.pocketta.core.Piggy
 import app.pocketta.core.SavingsGoal
@@ -873,11 +874,12 @@ class Repo private constructor(private val app: Context) {
 
     // ---------- Wealth ----------
 
-    /** Money in all wallets, in the base currency. */
-    suspend fun walletTotal(p: Prefs): Double {
+    /** Money in all wallets, in the base currency. Records dated after today have not happened yet, so they are not counted. */
+    suspend fun walletTotal(p: Prefs, today: LocalDate = LocalDate.now()): Double {
         // One balance: old wallets (even hidden ones) all add into it.
         var total = dao.wallets().sumOf { it.opening * p.rateOf(it.currency) }
-        for (t in dao.allTxns()) when (t.type) {
+        val last = today.toEpochDay()
+        for (t in dao.allTxns()) if (t.epochDay <= last) when (t.type) {
             TxType.EXPENSE -> total -= t.base
             TxType.INCOME -> total += t.base
             TxType.TRANSFER -> {}
@@ -885,34 +887,73 @@ class Repo private constructor(private val app: Context) {
         return total
     }
 
-    /** What you own: wallets, gold you bought at today's price, and how it looks in dollars and gold. */
+    /** What you own: the account balance, the piggy bank, and gold at today's price, also in dollars and gold. */
     suspend fun wealth(): WealthView {
         val p = prefs()
-        val cash = walletTotal(p)
+        val today = LocalDate.now()
+        val last = today.toEpochDay()
+        val cash = walletTotal(p, today)
         val gold = Gold.summary(p.goldBuys, p.gold)?.value ?: 0.0
-        val piggyHeld = dao.allTxns().sumOf { when (it.source) { Source.PIGGY -> it.base; Source.PIGGYOUT -> -it.base; else -> 0.0 } }
+        val txns = dao.allTxns()
+        // Piggy money is already out of the account balance, so it is added back once. Gold has its own line.
+        val piggyHeld = txns.filter { it.epochDay <= last && it.sourceId != Source.GOLD_BUCKET }
+            .sumOf { when (it.source) { Source.PIGGY -> it.base; Source.PIGGYOUT -> -it.base; else -> 0.0 } }
         val total = cash + piggyHeld + gold
         val usdRate = p.rates["USD"] ?: p.onlineRates["USD"]
-        val cycle = CycleMath.cycleFor(LocalDate.now(), p.cycleStart)
+        val cycle = CycleMath.cycleFor(today, p.cycleStart)
         val posted = dao.countSource(Source.SALARY, cycle.start.toEpochDay(), cycle.nextStart.toEpochDay()) > 0
         val coming = if (p.salary > 0 && !posted && salaryDateIn(cycle, p.salaryDay) != null) p.salary else 0.0
         return WealthView(salaryComing = coming,
             cash = cash, piggyHeld = piggyHeld, gold = gold, total = total,
             dollars = Planning.inDollars(total, usdRate),
             goldGrams = Planning.inGoldGrams(total, p.gold["21"]),
-            history = p.wealthHistory,
+            history = wealthHistory(p, txns, today),
         )
     }
 
-    /** Saves today's total once a day (a later call the same day replaces it). */
-    suspend fun recordWealth(today: LocalDate = LocalDate.now()) {
+    /** The chart is worked out from the account (not from saved snapshots), so a balance you fix by hand moves the whole line and nothing jumps. */
+    private suspend fun wealthHistory(p: Prefs, txns: List<Txn>, today: LocalDate): List<WealthPoint> {
+        val opening = dao.wallets().sumOf { it.opening * p.rateOf(it.currency) }
+        val moves = ArrayList<Pair<Long, Double>>()
+        for (t in txns) {
+            val piggy = (t.source == Source.PIGGY || t.source == Source.PIGGYOUT) && t.sourceId != Source.GOLD_BUCKET
+            if (piggy) continue // out of the account and into the piggy bank: you still own it
+            when (t.type) {
+                TxType.EXPENSE -> moves += t.epochDay to -t.base
+                TxType.INCOME -> moves += t.epochDay to t.base
+            }
+        }
+        for (b in p.goldBuys) p.gold[b.karat]?.let { moves += b.epochDay to b.grams * it }
+        return WealthLog.derive(opening, moves, today.toEpochDay())
+    }
+
+    private suspend fun goldCategory(kind: String): Long {
+        ensureSeeded()
+        val name = if (kind == TxType.INCOME) "Gold sold" else "Gold"
+        return categoryNamed(name, kind) ?: dao.insertCategory(Category(name = name, kind = kind, sort = 99))
+    }
+
+    /** Bought gold: it is written down, and (unless it was a gift or old gold) the money leaves the account. Saved, not spent. */
+    suspend fun buyGold(karat: String, grams: Double, pricePerGram: Double, fromBalance: Boolean = true, epochDay: Long = LocalDate.now().toEpochDay()): Boolean {
+        if (grams <= 0 || pricePerGram <= 0) return false
         val p = prefs()
-        if (!p.onboarded) return
-        val w = wealth()
-        val next = WealthLog.record(p.wealthHistory, today.toEpochDay(), w.total)
-        if (next == p.wealthHistory) return
-        dao.put(SettingRow("wealthHistory", WealthLog.format(next)))
-        _version.value = _version.value + 1
+        dao.put(SettingRow("goldBuys", Gold.format(p.goldBuys + GoldBuy(karat, grams, pricePerGram, epochDay))))
+        if (fromBalance) dao.insertTxn(Txn(type = TxType.EXPENSE, amount = grams * pricePerGram, currency = p.baseCurrency, rate = 1.0, walletId = defaultWallet(p),
+            categoryId = goldCategory(TxType.EXPENSE), note = "Gold bought: " + Money.fmt(grams) + " g karat " + karat, epochDay = epochDay, source = Source.PIGGY, sourceId = Source.GOLD_BUCKET))
+        changed()
+        return true
+    }
+
+    /** Sold gold: the grams leave the list (oldest first) and the money comes into the account. False when you don't hold that much. */
+    suspend fun sellGold(karat: String, grams: Double, pricePerGram: Double, epochDay: Long = LocalDate.now().toEpochDay()): Boolean {
+        if (grams <= 0 || pricePerGram <= 0) return false
+        val p = prefs()
+        val (rest, _) = Gold.sell(p.goldBuys, karat, grams) ?: return false
+        dao.put(SettingRow("goldBuys", Gold.format(rest)))
+        dao.insertTxn(Txn(type = TxType.INCOME, amount = grams * pricePerGram, currency = p.baseCurrency, rate = 1.0, walletId = defaultWallet(p),
+            categoryId = goldCategory(TxType.INCOME), note = "Gold sold: " + Money.fmt(grams) + " g karat " + karat, epochDay = epochDay, source = Source.PIGGYOUT, sourceId = Source.GOLD_BUCKET))
+        changed()
+        return true
     }
 
     // ---------- Piggy bank and goals ----------
@@ -951,7 +992,7 @@ class Repo private constructor(private val app: Context) {
 
     /** Moves [amount] into (or out of) the piggy bank and the goal it belongs to. goalId: -1 = general piggy bank, 0 = main goal, n = extra goal. */
     private suspend fun piggyApply(goalId: Long, amount: Double) {
-        if (amount == 0.0) return
+        if (amount == 0.0 || goalId == Source.GOLD_BUCKET) return
         val p = prefs()
         if (goalId == 0L) dao.put(SettingRow("goalSaved", (p.goalSaved + amount).coerceAtLeast(0.0).toString()))
         else if (goalId > 0L) dao.put(SettingRow("goals", GoalList.format(p.goals.map { if (it.id == goalId) it.copy(saved = (it.saved + amount).coerceAtLeast(0.0)) else it })))

@@ -212,6 +212,22 @@ object WealthLog {
 
     fun format(list: List<WealthPoint>): String = list.joinToString(";") { "${it.epochDay}=${Math.round(it.total * 100) / 100.0}" }
 
+    /**
+     * The total for each of the last [days] days, worked out from the account itself: [opening] plus every move up to that day.
+     * [moves] is (day, change in what you own). Moves after [today] are never counted, so what has not happened yet cannot show up.
+     */
+    fun derive(opening: Double, moves: List<Pair<Long, Double>>, today: Long, days: Int = 90): List<WealthPoint> {
+        val sorted = moves.sortedBy { it.first }
+        var i = 0
+        var running = opening
+        val out = ArrayList<WealthPoint>()
+        for (d in (today - days)..today) {
+            while (i < sorted.size && sorted[i].first <= d) { running += sorted[i].second; i++ }
+            out += WealthPoint(d, running)
+        }
+        return out
+    }
+
     /** Adds today's total (replacing one already saved for today) and keeps the newest [max] points. */
     fun record(list: List<WealthPoint>, day: Long, total: Double, max: Int = 400): List<WealthPoint> =
         (list.filter { it.epochDay != day } + WealthPoint(day, total)).sortedBy { it.epochDay }.takeLast(max)
