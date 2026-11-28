@@ -271,6 +271,15 @@ internal fun buildItems(
         }
     }
 
+    // Your gam'eya turn: the payout is money coming in, in the month of your turn, until you mark it received.
+    for (c in if (off < 0) emptyList() else circles) {
+        if (c.payoutReceived) continue
+        val cc = circleOf(c)
+        val d = cc.payoutDate
+        if (d.isBefore(epoch) || !d.isBefore(cycle.nextStart)) continue
+        out += CItem(CKind.CIRCLE, c.id, c.name, "Gam'eya payout", cc.payout, d, paid = false, incoming = true)
+    }
+
     // Money already paid this cycle.
     for (t in txns) {
         if (t.type != TxType.EXPENSE) continue

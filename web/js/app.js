@@ -1446,6 +1446,13 @@ function commitItems(off = 0) {
       push({ kind: 'LOAN', refId: l.id, name: l.person, sub: rows.length > 1 ? `${done + k + 1} of ${rows.length}` : lent ? 'They owe you' : 'You owe', amount: C.instRemaining(r), date: r.dueDay, incoming: lent });
     });
   }
+  // Your gam'eya turn: the payout is money coming in, in the month of your turn, until you mark it received.
+  for (const c of off < 0 ? [] : R.data.circles) {
+    if (c.payoutReceived) continue;
+    const cc = C.circle(c), d = cc.payoutDate;
+    if (d < lo || d >= cycle.nextStart) continue;
+    push({ kind: 'CIRCLE', refId: c.id, name: c.name, sub: "Gam'eya payout", amount: cc.payout, date: d, incoming: true });
+  }
   const inCycle = R.data.txns.filter((t) => cycle.contains(t.epochDay));
   for (const t of inCycle) {
     if (t.type !== 'EXPENSE') continue;
