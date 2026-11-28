@@ -31,9 +31,9 @@ fun rememberVoiceInput(lang: String, onText: (String) -> Unit, onMessage: (Strin
     DisposableEffect(Unit) { onDispose { holder[0]?.destroy(); holder[0] = null } }
 
     fun listen(c: Context) {
-        val onDevice = Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(c)
-        // Only when the user switched it on in Miqrish's settings: Google's online service (the audio goes to Google).
-        val online = !onDevice && allowOnline && SpeechRecognizer.isRecognitionAvailable(c)
+        // Google's online service when it is allowed (the default for Miqrish) and available; otherwise the phone's own recognition.
+        val online = allowOnline && SpeechRecognizer.isRecognitionAvailable(c)
+        val onDevice = !online && Build.VERSION.SDK_INT >= 33 && SpeechRecognizer.isOnDeviceRecognitionAvailable(c)
         if (!onDevice && !online) {
             onMessage("Voice entry needs speech recognition that works on the phone itself, and this phone does not have it. Nothing was recorded or sent. Type instead.")
             return
