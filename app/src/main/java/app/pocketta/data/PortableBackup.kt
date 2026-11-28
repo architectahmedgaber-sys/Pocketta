@@ -57,7 +57,7 @@ object PortableBackup {
         s.put("livingBase", p.livingBase); s.put("household", p.household)
         s.put("livingOverrides", JSONObject().also { m -> p.livingOverrides.forEach { (k, v) -> m.put(k.toString(), v) } })
         o.put("settings", s)
-        o.put("wallets", arr(d.wallets) { JSONObject().put("id", it.id).put("name", it.name).put("type", it.type).put("currency", it.currency).put("opening", it.opening).put("sort", it.sort).put("archived", it.archived).put("emoji", it.emoji) })
+        o.put("wallets", arr(d.wallets) { JSONObject().put("id", it.id).put("name", it.name).put("type", it.type).put("currency", it.currency).put("opening", it.opening).put("sort", it.sort).put("archived", it.archived) })
         o.put("categories", arr(d.categories) { JSONObject().put("id", it.id).put("name", it.name).put("parentId", it.parentId ?: JSONObject.NULL).put("kind", it.kind).put("monthlyLimit", it.monthlyLimit).put("sort", it.sort).put("archived", it.archived).put("emoji", it.emoji) })
         o.put("txns", arr(d.txns) { JSONObject().put("id", it.id).put("type", it.type).put("amount", it.amount).put("currency", it.currency).put("rate", it.rate).put("walletId", it.walletId).put("toWalletId", it.toWalletId ?: JSONObject.NULL).put("categoryId", it.categoryId ?: JSONObject.NULL).put("note", it.note).put("epochDay", it.epochDay).put("createdAt", it.createdAt).put("source", it.source).put("sourceId", it.sourceId).put("spread", it.spread).put("tags", JSONArray(it.tagList)).put("need", it.need).put("how", it.how).put("where", it.place) })
         o.put("bills", arr(d.bills) { JSONObject().put("id", it.id).put("name", it.name).put("amount", it.amount).put("currency", it.currency).put("frequency", it.frequency).put("everyN", it.everyN).put("anchorDay", it.anchorDay).put("nextDue", it.nextDue).put("categoryId", it.categoryId ?: JSONObject.NULL).put("walletId", it.walletId ?: JSONObject.NULL).put("remindDays", it.remindDays).put("variable", it.variable).put("kind", it.kind).put("active", it.active).put("autoPost", it.autoPost) })
@@ -72,7 +72,7 @@ object PortableBackup {
     fun read(text: String): Data? = runCatching {
         val o = JSONObject(text)
         if (o.optString("app") != "pocketta" || !o.has("txns")) return null
-        val wallets = list(o, "wallets") { Wallet(it.getLong("id"), it.getString("name"), it.optString("type", "CASH"), it.optString("currency", "EGP"), it.optDouble("opening", 0.0), it.optInt("sort", 0), it.optBoolean("archived", false), it.optString("emoji", "")) }
+        val wallets = list(o, "wallets") { Wallet(it.getLong("id"), it.getString("name"), it.optString("type", "CASH"), it.optString("currency", "EGP"), it.optDouble("opening", 0.0), it.optInt("sort", 0), it.optBoolean("archived", false)) }
         if (wallets.isEmpty()) return null
         val txns = list(o, "txns") { Txn(it.getLong("id"), it.getString("type"), it.getDouble("amount"), it.optString("currency", "EGP"), it.optDouble("rate", 1.0).let { r -> if (r > 0) r else 1.0 }, it.getLong("walletId"), lng(it, "toWalletId"), lng(it, "categoryId"), it.optString("note", ""), it.getLong("epochDay"), it.optLong("createdAt", 0L), it.optString("source", ""), it.optLong("sourceId", 0L), it.optBoolean("spread", false), Tags.join(it.optJSONArray("tags")?.let { a -> (0 until a.length()).map { i -> a.optString(i) } } ?: emptyList()), it.optString("need", ""), it.optString("how", ""), it.optString("where", "")) }
         // Older files have no schedule: a loan was "recorded" when its first money record is there.
