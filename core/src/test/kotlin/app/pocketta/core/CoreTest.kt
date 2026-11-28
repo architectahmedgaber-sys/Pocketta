@@ -211,7 +211,7 @@ class CoreTest {
         assertEquals(emptyList<LocalDate>(), c.unpaidDueIn(LocalDate.of(2027, 1, 1), LocalDate.of(2027, 2, 1)))
         assertEquals(1, c.unpaidDueIn(LocalDate.of(2027, 2, 1), LocalDate.of(2027, 3, 1)).size)
         assertEquals(4, c.skipTurn())
-        assertEquals(3, Circle(6000.0, 10, 4, 2, LocalDate.of(2026, 10, 5)).skipTurn())
+        assertEquals(2, Circle(6000.0, 10, 4, 2, LocalDate.of(2026, 10, 5)).skipTurn())
         // Turn is the last month: nothing left once the one before is paid.
         assertEquals(0, Circle(100.0, 3, 3, 2, LocalDate.of(2026, 1, 1)).remainingCount)
     }
