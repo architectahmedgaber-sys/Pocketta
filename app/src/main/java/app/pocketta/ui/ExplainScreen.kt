@@ -1,0 +1,178 @@
+package app.pocketta.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import app.pocketta.core.Money
+import app.pocketta.data.ExItem
+import app.pocketta.data.ExLine
+import app.pocketta.data.ExplainView
+import app.pocketta.data.Prefs
+import app.pocketta.data.Repo
+import java.util.Locale
+
+/** Two decimals on purpose: this screen is about the small differences that the rounded numbers on Today hide. */
+private fun two(v: Double): String = String.format(Locale.US, "%,.2f", Math.abs(v))
+private fun signed(v: Double): String = (if (v > 0.004) "+" else if (v < -0.004) "−" else "") + two(v)
+
+/** Lines whose only job is to show a number drifting away from the other one (not the planned differences). */
+private val watch = setOf("Income dated after today", "Spread bills already paid")
+
+/** "How was this worked out?": the Available balance, Everything I own, and a side-by-side of the two. */
+@Composable
+fun ExplainScreen(repo: Repo, nav: Nav, prefs: Prefs, startTab: Int) {
+    val version by repo.version.collectAsState()
+    var ev by remember { mutableStateOf<ExplainView?>(null) }
+    LaunchedEffect(version) { ev = repo.explain() }
+    var tab by remember { mutableStateOf(startTab) }
+    val cur = prefs.baseCurrency
+    Scaffold(topBar = { BackBar("How was this worked out?", { nav.back() }) }) { pad ->
+        Column(
+            Modifier.padding(pad).fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((i, label) in listOf("Available balance", "Everything I own", "Compare the two").withIndex()) {
+                    FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(label, maxLines = 2, style = MaterialTheme.typography.labelMedium) }, modifier = Modifier.weight(1f))
+                }
+            }
+            val v = ev ?: return@Column
+            when (tab) {
+                0 -> {
+                    Hero("Available balance", v.available, cur)
+                    Text("What you can still spend until the month ends. It follows this month's budget, so money from earlier months is not in it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SectionCard { for (l in v.availableLines) LogLine(l) }
+                    TotalRow("Available balance", v.available, cur)
+                    TextButton2("Compare with Everything I own") { tab = 2 }
+                }
+                1 -> {
+                    Hero("Everything I own", v.mine, cur)
+                    Text("What is really there today: your account, your piggy bank and your gold. Money that has not arrived yet is not counted.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SectionCard { for (l in v.mineLines) LogLine(l) }
+                    TotalRow("Everything I own", v.mine, cur)
+                    TextButton2("Compare with Available balance") { tab = 2 }
+                }
+                else -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box2(Modifier.weight(1f), "Available balance", v.available)
+                        Box2(Modifier.weight(1f), "Everything I own", v.mine)
+                    }
+                    val shownA = Money.short(v.available)
+                    val shownB = Money.short(v.mine)
+                    if (shownA != shownB && Math.abs(v.gap) < 1.5) {
+                        Text("Today shows whole numbers, so $shownA and $shownB look further apart than they are. The real gap is " + two(v.gap) + ".", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Label("From the Available balance to Everything I own")
+                    SectionCard {
+                        LogLine(ExLine("Available balance", v.available, bold = true))
+                        for (l in v.bridge) LogLine(l, highlight = l.label in watch)
+                        if (v.unexplained != 0.0) LogLine(ExLine("Not explained", v.unexplained, "Something is missing here. Please tell Claude."), highlight = true)
+                    }
+                    TotalRow("Everything I own", v.mine, cur)
+                    val drift = v.bridge.filter { it.label in watch }
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.tertiaryContainer).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (Math.abs(v.gap) < 0.005) {
+                            Text("The two numbers are the same.", fontWeight = FontWeight.Medium)
+                        } else if (drift.isEmpty() && v.unexplained == 0.0) {
+                            Row { Text("The two numbers differ by", Modifier.weight(1f), fontWeight = FontWeight.Medium); Text(two(v.gap) + " " + cur, fontWeight = FontWeight.Medium) }
+                            Text("Every line above is planned: they answer different questions, so they are not meant to be equal.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            Text("Where the two drift apart", fontWeight = FontWeight.Medium)
+                            for (d in drift) Row { Text(d.label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall); Text(signed(d.amount) + " " + cur, style = MaterialTheme.typography.bodySmall) }
+                            if (v.unexplained != 0.0) Row { Text("Not explained", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall); Text(signed(v.unexplained) + " " + cur, style = MaterialTheme.typography.bodySmall) }
+                            Text("Tap a highlighted line to see which entries.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            Gap(24)
+        }
+    }
+}
+
+@Composable
+private fun Hero(label: String, value: Double, cur: String) {
+    SectionCard {
+        Label(label)
+        Big(two(value) + " " + cur, size = 32)
+    }
+}
+
+@Composable
+private fun Box2(modifier: Modifier, label: String, value: Double) {
+    Column(modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer).padding(12.dp)) {
+        Label(label)
+        Big(two(value), size = 22)
+    }
+}
+
+@Composable
+private fun TotalRow(label: String, value: Double, cur: String) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), fontWeight = FontWeight.Medium)
+        Text(two(value) + " " + cur, fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun TextButton2(text: String, onClick: () -> Unit) {
+    androidx.compose.material3.OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(text) }
+}
+
+/** One line of a log. A line with entries opens when tapped. */
+@Composable
+private fun LogLine(l: ExLine, highlight: Boolean = false) {
+    var open by remember { mutableStateOf(false) }
+    val has = l.items.isNotEmpty()
+    val bg = if (highlight) Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x33F2B600)) else Modifier
+    Column(Modifier.fillMaxWidth().then(bg).then(if (has) Modifier.clickable { open = !open } else Modifier).padding(vertical = 6.dp, horizontal = if (highlight) 8.dp else 0.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text((if (has) (if (open) "▾ " else "▸ ") else "") + tr(l.label), fontWeight = if (l.bold) FontWeight.Medium else FontWeight.Normal)
+                if (l.note.isNotEmpty()) Text(l.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            val c = if (l.bold) Color.Unspecified else if (l.amount > 0.004) Good else if (l.amount < -0.004) MaterialTheme.colorScheme.error else Color.Unspecified
+            Text(if (l.bold) two(l.amount) else signed(l.amount), color = c, fontWeight = FontWeight.Medium)
+        }
+        if (open) for (i in l.items.take(60)) ItemRow(i)
+        if (open && l.items.size > 60) Text("Showing the first 60", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ItemRow(i: ExItem) {
+    Row(Modifier.padding(start = 16.dp, top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(tr(i.title) + (i.date?.let { " · " + it.dayOfMonth + "/" + it.monthValue } ?: ""), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(two(i.amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}

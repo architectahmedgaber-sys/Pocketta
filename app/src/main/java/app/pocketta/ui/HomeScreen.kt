@@ -137,7 +137,7 @@ fun HomeScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 Gap(12)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     HeroStat(if (over) "Over today's amount" else "Left for today", Money.short(kotlin.math.abs(b.leftToday)) + " " + cur, Modifier.weight(1f), warn = over)
-                    HeroStat("Available balance", Money.short(b.left) + " " + cur, Modifier.weight(1f), warn = b.left < 0)
+                    HeroStat("Available balance", Money.short(b.left) + " " + cur, Modifier.weight(1f).clickable { nav.open(Route.Explain(0)) }, warn = b.left < 0)
                 }
             }
 

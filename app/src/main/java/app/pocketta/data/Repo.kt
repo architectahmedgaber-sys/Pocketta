@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import app.pocketta.core.Budget
+import app.pocketta.core.Explain
 import app.pocketta.core.FavEntry
 import app.pocketta.core.Favourite
 import app.pocketta.core.Favourites
@@ -922,6 +923,76 @@ class Repo private constructor(private val app: Context) {
     }
 
     // ---------- Wealth ----------
+
+    /** The log behind the Available balance and Everything I own, worked out from the same data as the two numbers. */
+    suspend fun explain(today: LocalDate = LocalDate.now()): ExplainView {
+        val p = prefs()
+        val h = home(today)
+        val w = wealth()
+        val b = h.budget
+        val t0 = today.toEpochDay()
+        val start = h.cycle.start.toEpochDay()
+        val next = h.cycle.nextStart.toEpochDay()
+        val names = dao.categories().associate { it.id to it.name }
+        val txns = dao.allTxns()
+        fun item(t: Txn) = ExItem(t.note.ifBlank { names[t.categoryId] ?: "Other" }, LocalDate.ofEpochDay(t.epochDay), t.base)
+        val inCycle = txns.filter { it.epochDay in start until next }
+        val incomeCycle = inCycle.filter { it.type == TxType.INCOME }
+        val spentCycle = inCycle.filter { it.type == TxType.EXPENSE && !it.spread && it.epochDay <= t0 }
+        val future = incomeCycle.filter { it.epochDay > t0 }
+        val spreadPaid = inCycle.filter { it.type == TxType.EXPENSE && it.spread && it.epochDay <= t0 }
+        val commitItems = upcoming(p, h.cycle.nextStart.plusDays(35)).filter { !it.incoming && !it.spread && it.due.isBefore(h.cycle.nextStart) }
+            .map { ExItem(it.title, it.due, it.amount) }
+        val setAsideItems = ArrayList<ExItem>()
+        for (bl in dao.bills()) {
+            val f = Frequency.parse(bl.frequency)
+            if (Recurrence.isSpread(f, bl.everyN)) setAsideItems += ExItem(bl.name, null, Recurrence.monthlyShare(bl.amount * p.rateOf(bl.currency), f, bl.everyN))
+        }
+        if (p.savingsPerMonth > 0) setAsideItems += ExItem("Savings", null, p.savingsPerMonth)
+        for (g in p.goals) if (g.monthly > 0) setAsideItems += ExItem(g.name, null, g.monthly)
+
+        val availableLines = listOf(
+            ExLine("Income received this month", h.income, "Counts every income dated in this month", incomeCycle.sortedByDescending { it.epochDay }.map(::item)),
+            ExLine("Salary still expected", h.salaryExpected, "Counted in the budget, but not in your account until it arrives"),
+            ExLine("Set aside every month", -h.setAside, "Monthly share of yearly and quarterly bills, savings and goals", setAsideItems),
+            ExLine("Spent so far this month", -b.spent, "Not counting bills paid from the set-aside money", spentCycle.sortedByDescending { it.epochDay }.map(::item)),
+            ExLine("Bills and installments not paid yet", -b.committed, "Due before this month ends", commitItems),
+        ).filter { Math.abs(it.amount) >= 0.005 || it.items.isNotEmpty() }
+
+        val opening = dao.wallets().sumOf { it.opening * p.rateOf(it.currency) }
+        val incomeAll = txns.filter { it.type == TxType.INCOME && it.epochDay <= t0 }
+        val expenseAll = txns.filter { it.type == TxType.EXPENSE && it.epochDay <= t0 }
+        val mineLines = listOf(
+            ExLine("Balance you started with", opening, "The balance you typed"),
+            ExLine("All income until today", incomeAll.sumOf { it.base }, incomeAll.size.toString() + " entries"),
+            ExLine("All spending until today", -expenseAll.sumOf { it.base }, expenseAll.size.toString() + " entries"),
+            ExLine("Money in my account", w.cash, bold = true),
+            ExLine("In my piggy bank", w.piggyHeld),
+            ExLine("Gold at today's price", w.gold),
+        ).filter { Math.abs(it.amount) >= 0.005 || it.bold }
+
+        val before = txns.filter { it.epochDay < start }
+        val cashBefore = opening + before.filter { it.type == TxType.INCOME }.sumOf { it.base } - before.filter { it.type == TxType.EXPENSE }.sumOf { it.base }
+        val br = Explain.bridge(
+            available = b.left, total = w.total, commitments = b.committed, setAside = h.setAside, salaryExpected = h.salaryExpected,
+            cashBeforeCycle = cashBefore, futureIncome = future.sumOf { it.base }, spreadSpent = spreadPaid.sumOf { it.base },
+            piggy = w.piggyHeld, gold = w.gold,
+        )
+        val bridgeLines = br.lines.map { l ->
+            when (l.label) {
+                "Income dated after today" -> ExLine(l.label, l.amount, "In the budget, not in your account until its date", future.map(::item))
+                "Spread bills already paid" -> ExLine(l.label, l.amount, "Taken from your account, not from this month's budget", spreadPaid.map(::item))
+                "Salary not received yet" -> ExLine(l.label, l.amount, "In the budget, not in your account yet")
+                "Bills and installments not paid yet" -> ExLine(l.label, l.amount, "Still in your account, already taken from the budget", commitItems)
+                "Set aside every month" -> ExLine(l.label, l.amount, "Still in your account, already taken from the budget", setAsideItems)
+                else -> ExLine(l.label, l.amount)
+            }
+        }
+        return ExplainView(
+            available = b.left, availableLines = availableLines, mine = w.total, mineLines = mineLines,
+            bridge = bridgeLines, unexplained = br.unexplained, futureIncome = future.map(::item), spreadPaid = spreadPaid.map(::item),
+        )
+    }
 
     /** Money in all wallets, in the base currency. Records dated after today have not happened yet, so they are not counted. */
     suspend fun walletTotal(p: Prefs, today: LocalDate = LocalDate.now()): Double {
