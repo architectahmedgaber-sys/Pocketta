@@ -46,6 +46,16 @@ object EnWords {
         "اكتب اسم الشخص" to "Enter the person's name", "تاريخ السداد للسلف بس" to "A due date is for loans only",
         "تاريخ السداد قبل تاريخ المعاملة" to "The due date is before the transaction date",
         "اتسجل #" to "Saved #",
+        "صورة فاتورة" to "Receipt photo", " (تفكير أعمق)" to " (deeper thinking)", "نفس المبلغ" to "same amount",
+        "مقدرتش أقرا الصورة. جرّب صورة تانية." to "I could not read the photo. Try another one.",
+        "تفكير أعمق (سونيت) للرسالة الجاية بس. أغلى حوالي ١٥ مرة من الرد العادي." to "Deeper thinking (Sonnet) for the next message only. About 15 times the price of a normal answer.",
+        "إشعارات مقرش (الساعة ٨ مساءً)" to "Miqrish notifications (8 PM)",
+        "بتتحسب جوه الموبايل من أرقامك. مفيش أي نداء للذكاء ومفيش تكلفة." to "Worked out on the phone from your numbers. No AI call and no cost.",
+        "لو مسجلتش حاجة النهارده" to "If I haven't logged anything today",
+        "لو فلوس الشهر المرنة قربت تخلص" to "If this month's flexible money is almost gone",
+        "لو مصروف النهارده أعلى من العادة" to "If today's spending is higher than usual",
+        "الصوت" to "Voice",
+        "استخدم خدمة جوجل للصوت (أدق في العربي، والصوت بيروح لجوجل). لو قفلته بيستخدم الموبايل بس." to "Use Google's voice service (better for Arabic; the audio goes to Google). If you turn it off, only the phone is used.",
         "هذا الشهر: حوالي $# (# طلب). تقدير على سعر $# لكل مليون توكن دخل و $# لكل مليون توكن خرج." to
             "This month: about $# (# requests). Estimated at $# per million input tokens and $# per million output tokens.",
     )
@@ -61,6 +71,9 @@ object EnWords {
         Regex("""مفيش سلفة مفتوحة مع (.+) علشان تتسدّد\. سجّلها الأول أو غيّر النوع\.""") to "There is no open loan with @1 to pay back. Record it first or change the type.",
         Regex("""مقدرتش أوصل للمساعد \(كود (.+)\)\.""") to "Could not reach the assistant (code @1).",
         Regex("""مقدرتش أفهم الرد \((.+)\)، راجع الرسالة""") to "Could not understand the answer (@1). Check the message.",
+        Regex("""تكلفة الرد ده حوالي \$(\S+)( \(تفكير أعمق\))?""") to "This answer cost about $@1@2",
+        Regex("""الموديل العادي: (\S+)\. زرار 💡 بيستخدم (\S+) للرسالة الجاية بس\. مصدر الأسعار: (.+)""") to "Normal model: @1. The 💡 button uses @2 for the next message only. Price source: @3",
+        Regex("""شبه مصروف سجلته من شوية \((.+)\)\. تأكد إنه مش تكرار\.""") to "Looks like an expense you recorded a moment ago (@1). Make sure it is not a duplicate.",
         Regex("""(.+) ▾""") to "@1 ▾",
     )
 }

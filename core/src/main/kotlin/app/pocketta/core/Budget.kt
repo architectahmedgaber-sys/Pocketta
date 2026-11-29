@@ -25,6 +25,8 @@ data class BudgetInput(
     val household: Double = 0.0,
     /** Grocery spending this cycle (counted only when [household] is set). */
     val householdSpent: Double = 0.0,
+    /** Money carried over from the end of the last month, by choice. */
+    val carryIn: Double = 0.0,
 )
 
 data class BudgetResult(
@@ -55,7 +57,7 @@ data class BudgetResult(
 
 object Budget {
     fun compute(i: BudgetInput): BudgetResult {
-        val budget = i.incomeReceived + i.salaryExpected - i.setAside
+        val budget = i.incomeReceived + i.salaryExpected + i.carryIn - i.setAside
         val spent = i.spentBeforeToday + i.spentToday
         val daysLeft = i.cycle.daysLeftIncluding(i.today)
         val available = budget - i.spentBeforeToday - i.commitments

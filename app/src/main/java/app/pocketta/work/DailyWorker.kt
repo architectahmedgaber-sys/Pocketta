@@ -110,6 +110,12 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         val p = s.prefs
         if (s.budget.daysLeft != 1) return
         if (s.budget.left <= 0) return
+        // A saved choice is done by itself, and you are told. The default is to ask.
+        if (p.monthEndMode != app.pocketta.core.MonthEnd.ASK && p.monthEndDone != s.cycle.start.toEpochDay()) {
+            repo.monthEndApply(p.monthEndMode, s.budget.left, s.cycle)
+            return
+        }
+        if (p.monthEndDone == s.cycle.start.toEpochDay()) return
         val goalMove = app.pocketta.core.Savings.suggestMove(s.budget.left, p.goalAmount, p.goalSaved)
         Notifier.monthEnd(applicationContext, s.budget.left, goalMove, p.goalName, p.baseCurrency, p.lang)
     }

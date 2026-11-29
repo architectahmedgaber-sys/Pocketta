@@ -152,7 +152,10 @@ class AiSession(
         val cats = repo.dao.categories().filter { !it.archived }
         val exp = cats.filter { it.kind == TxType.EXPENSE && it.parentId == null }.map { it.name }
         val inc = cats.filter { it.kind == TxType.INCOME }.map { it.name }
-        return Miqrish.systemPrompt(LocalDate.now(), pr.baseCurrency, exp, inc, cfg.notes())
+        // The app language decides the language of the answers (the shared prompt itself stays the same on web and Android).
+        val language = if (pr.lang == "AR") "Egyptian Arabic" else "English"
+        return Miqrish.systemPrompt(LocalDate.now(), pr.baseCurrency, exp, inc, cfg.notes()) +
+            "\nThe app language is $language: write every answer, question and note in $language, even if the user writes in another language."
     }
 
     /** The money events: shown as cards, saved only after the user confirms them, exactly as edited. */

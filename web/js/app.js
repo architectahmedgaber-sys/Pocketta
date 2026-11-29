@@ -39,7 +39,7 @@ const SELF_WRAPPED = new Set(['more']);
 
 const ui = {
   stack: [{ r: 'home' }],
-  spendOffset: 0, spendFilter: null, spendSearch: '',
+  spendOffset: 0, spendFilter: null, spendSearch: '', tlOpen: false, tlSort: 'new',
   commitTab: 0, catKind: 'EXPENSE',
   details: false, more: false, quickText: '', quickHint: false, quickSaved: null, heroShown: 0, hideGuide: false,
   conv: { amount: '1', from: 'USD', to: '' },
@@ -549,12 +549,31 @@ function piggyAutoCard() {
 function monthEndCard(s) {
   const st = R.S(), b = s.budget;
   if (st.monthEndReminder === false || b.daysLeft > 2 || st.monthEndDismissed === C.isoOf(s.cycle.end)) return '';
-  if (!(b.left > 0)) return '';
+  if (!(b.left >= 1)) return '';
+  const key = C.isoOf(s.cycle.end);
+  const mode = st.monthEndMode === 'PIGGY' || st.monthEndMode === 'CARRY' ? st.monthEndMode : 'ASK';
+  // A saved choice is done by itself on the last day.
+  if (mode !== 'ASK' && b.daysLeft <= 1) { setTimeout(() => monthEndDo(mode, b.left, key, s.cycle.nextStart, false), 0); return ''; }
   const goalAmt = C.suggestMove(b.left, st.goalAmount, st.goalSaved);
-  ui.monthEnd = { left: b.left, goalAmt, key: C.isoOf(s.cycle.end) };
-  return card(`<div class="grow"><b>${b.daysLeft > 1 ? 'The month ends tomorrow. Left:' : 'The month ends today. Left:'} ${money(b.left)} ${esc(base())}</b>
-    <div class="small">Put it in your piggy bank?</div></div>
-    <div class="btns"><button class="btn filled" data-act="month-piggy">Put in piggy bank</button>${goalAmt > 0 ? `<button class="btn tonal" data-act="month-move">Move to goal</button>` : ''}<button class="btn text" data-act="month-skip">Not now</button></div>`, 'tonal');
+  ui.monthEnd = { left: b.left, goalAmt, key, next: s.cycle.nextStart };
+  return card(`<div class="grow"><b>${b.daysLeft > 1 ? 'The month ends tomorrow' : 'The month ends today'}</b>
+    <div class="mini3" style="gap:8px"><div><div class="small">Spent</div><b>${money(b.spent)}</b></div><div><div class="small">Budget</div><b>${money(b.budget)}</b></div><div><div class="small">Left</div><b class="good-t">${money(b.left)}</b></div></div>
+    <div class="small">What should I do with what is left?</div></div>
+    <div class="btns"><button class="btn filled" data-act="month-piggy">🐷 Piggy bank</button><button class="btn tonal" data-act="month-carry">Next month</button>${goalAmt > 0 ? `<button class="btn tonal" data-act="month-move">Move to goal</button>` : ''}<button class="btn text" data-act="month-skip">Not now</button></div>
+    <label class="switch-row"><span class="small">Always do this (you can change it in Settings)</span><input type="checkbox" id="me-always"></label>`, 'tonal');
+}
+/** End of the month: the money left goes to the piggy bank or on to the next month. Answered once per month. */
+function monthEndDo(choice, left, key, nextStart, always) {
+  if (R.S().monthEndDismissed === key) return;
+  const amount = Math.floor(left * 100) / 100;
+  if (amount > 0) {
+    if (choice === 'PIGGY') R.savePiggyTxn({ amount, note: 'Piggy bank (end of month)' });
+    else if (choice === 'CARRY') R.setSetting('carries', Object.assign({}, R.S().carries || {}, { [nextStart]: amount }));
+  }
+  R.setSetting('monthEndDismissed', key);
+  if (always) R.setSetting('monthEndMode', choice);
+  toast(choice === 'PIGGY' ? 'Put in your piggy bank' : 'Carried to next month');
+  render();
 }
 function goalSheet() {
   sheet({
@@ -795,7 +814,7 @@ function spend() {
     }).join(''));
   }
   html += `<div class="pad"><input class="search" id="spend-search" type="search" placeholder="Search notes and categories" value="${esc(ui.spendSearch)}"></div>
-    <div id="spend-list">${spendList(txns)}</div><div class="spacer"></div>`;
+    <div id="spend-list">${spendList(txns)}</div>${txns.length ? timelineCard(txns) : ''}<div class="spacer"></div>`;
   return html;
 }
 
@@ -994,6 +1013,21 @@ function searchTagSheet() {
   });
 }
 
+/** Every transaction of the month at the very bottom. Closed until you open it; newest first unless you pick another order. */
+function timelineCard(txns) {
+  const sorts = [['new', 'Newest'], ['old', 'Oldest'], ['big', 'Biggest'], ['cat', 'By category']];
+  const cmp = {
+    new: (a, b) => b.epochDay - a.epochDay || b.createdAt - a.createdAt,
+    old: (a, b) => a.epochDay - b.epochDay || a.createdAt - b.createdAt,
+    big: (a, b) => R.base(b) - R.base(a),
+    cat: (a, b) => R.categoryLabel(a.categoryId).localeCompare(R.categoryLabel(b.categoryId)) || b.epochDay - a.epochDay,
+  }[ui.tlSort] || ((a, b) => b.epochDay - a.epochDay);
+  const head = `<button type="button" class="btn text wide" data-act="tl-toggle"><b>Timeline (${txns.length})</b> ${ui.tlOpen ? '▲' : '▼'}</button>`;
+  if (!ui.tlOpen) return card(head);
+  return card(head + `<div class="chips">${sorts.map(([v, l]) => `<button type="button" class="chip ${ui.tlSort === v ? 'on' : ''}" data-act="tl-sort" data-v="${v}">${l}</button>`).join('')}</div>`) +
+    txns.slice().sort(cmp).map(txnRow).join('');
+}
+
 function spendList(txns) {
   const q = ui.spendSearch.trim().toLowerCase();
   const shown = txns.filter((t) => (ui.spendFilter == null || String(topOf(t.categoryId) ?? 'none') === String(ui.spendFilter)) &&
@@ -1154,19 +1188,19 @@ function add(c) {
   const otherDay = st.showDate || (st.date !== today && st.date !== today - 1);
   const recent = !editing && st.type === 'EXPENSE' ? R.recentItems() : [];
   const favs = !editing && st.type === 'EXPENSE' ? R.suggestions() : [];
-  const showPad = editing || st.pad || piggy || st.type === 'TRANSFER';
+  const showPad = true; // the phone's own keyboard, always: no custom keypad
   const goals = [[-1, 'General piggy bank']].concat(s.goalAmount > 0 ? [[0, s.goalName || 'My goal']] : [], (s.goals || []).map((g) => [g.id, g.name]));
   return `${topbar(title, editing ? `<button class="icon-btn" data-act="del-txn" aria-label="Delete">${icon('del')}</button>` : '')}
   <main class="page form" id="add">
     ${editing?.source ? `<p class="small">This was recorded from a bill, installment, gam'eya, loan or your piggy bank.</p>` : ''}
     ${favs.length ? `<div class="small">Your usual: tap to add, hold to remove</div><div class="chips favs">${favs.map((g, i) => `<button type="button" class="chip" data-act="fav-add" data-i="${i}">${esc(g.note)} ${C.fmt(g.amount)}</button>`).join('')}</div>` : ''}
-    ${piggy ? '' : field('note', editing ? (income ? 'What is it?' : 'What did you buy?') : 'Type it', st.noteField, { ph: editing ? '' : 'koshary 60 · salary 9000 · lent Sam 500' })}
     <div class="small" id="intent"></div>
     ${chips('type', types, st.type, 'seg')}
     <div class="amount" id="amt"></div><div class="small" id="qnote"></div>
     ${showPad ? `<label class="field"><span>Amount</span>
       <div class="input-wrap"><input id="quick" name="quick" value="${esc(st.input)}" placeholder="0" autocomplete="off" enterkeyhint="next" inputmode="decimal"></div></label>`
-      : `<input id="quick" name="quick" type="hidden" value="${esc(st.input)}"><button type="button" class="btn outline wide" data-act="show-pad">Amount keypad</button>`}
+      : ''}
+    ${piggy ? '' : field('note', editing ? (income ? 'What is it?' : 'What did you buy?') : 'Type it', st.noteField, { ph: editing ? '' : 'koshary 60 · salary 9000 · lent Sam 500' })}
     ${recent.length ? `<div class="small">Bought before: tap one</div><div class="chips recent">${recent.map((r, i) => `<button type="button" class="chip" data-act="recent-pick" data-i="${i}">${esc(r.note)} · ${C.fmt(r.amount)}</button>`).join('')}</div>` : ''}
     <div id="cats"></div>
     <div id="borrow"></div>
@@ -2457,7 +2491,8 @@ function settings() {
       [['need', 'Need or want?'], ['how', 'Paid how? (cash, card, wallet)'], ['where', 'Where, or who it came from']].map(([k, l]) => `<label class="switch-row"><span>${esc(l)}</span><input type="checkbox" data-act="toggle-addfield" data-k="${k}" ${(s.addFields || {})[k] ? 'checked' : ''}></label>`).join('')) +
     card(label('Alerts') + `<label class="switch-row"><span>Tell me when I go over today's budget</span><input type="checkbox" data-act="toggle-alert" ${s.budgetAlert ? 'checked' : ''}></label>
       <label class="switch-row"><span>Tell me when a category goes over its monthly limit</span><input type="checkbox" data-act="toggle-limit" ${s.limitAlert !== false ? 'checked' : ''}></label>
-      <label class="switch-row"><span>At month end, offer to put what's left in my piggy bank</span><input type="checkbox" data-act="toggle-monthend" ${s.monthEndReminder !== false ? 'checked' : ''}></label>
+      <label class="switch-row"><span>At month end, ask what to do with what's left</span><input type="checkbox" data-act="toggle-monthend" ${s.monthEndReminder !== false ? 'checked' : ''}></label>
+      <div class="chips">${[['ASK', 'Ask me'], ['PIGGY', 'Always piggy bank'], ['CARRY', 'Always next month']].map(([v, l]) => `<button type="button" class="chip ${(s.monthEndMode || 'ASK') === v ? 'on' : ''}" data-act="monthend-mode" data-v="${v}">${l}</button>`).join('')}</div>
       <div class="small">Bills, installments and gam'eya shares that are due soon (by the days you choose on each one) show on Home and as a number on the app icon.</div>`) +
     card(label('Privacy') + (s.pinHash
       ? `<div class="row-flex"><span class="grow">PIN lock is on</span><button class="btn text" data-act="pin-set">Change</button><button class="btn text danger" data-act="pin-off">Turn off</button></div>`
@@ -2681,9 +2716,9 @@ function afterRender(c) {
     addRefresh();
     const q = $('#quick');
     const nf = $('[name="note"]');
-    if (!c.id && !c.focused) { c.focused = true; setTimeout(() => (nf || q).focus(), 60); }
+    if (!c.id && !c.focused) { c.focused = true; setTimeout(() => q.focus(), 60); }
     q.addEventListener('input', () => { c.st.input = q.value; addRefresh(); });
-    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveTxn(); } });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (nf) nf.focus(); else saveTxn(); } });
     nf?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveTxn(); } });
     holdToRemove();
     $('[name="date"]')?.addEventListener('change', (e) => { const d = C.fromIso(e.target.value); if (d != null) { c.st.date = d; } });
@@ -2783,7 +2818,6 @@ const actions = {
     checkOverBudget();
   },
   'toast-undo': () => { const f = ui.undoFn; ui.undoFn = null; const t = $('#toast'); t.classList.remove('show', 'act'); if (f) { f(); toast('Undone'); render(); } },
-  'show-pad': () => { cur().st.pad = true; render(); },
   'gameya-pay': (el) => { const c = R.byId(R.data.circles, +el.dataset.id); if (c) R.payCircle(c); },
   'gameya-payout': (el) => { const c = R.byId(R.data.circles, +el.dataset.id); if (c) R.receivePayout(c); },
   'plan-cat': (el) => { ui.plan.cat = el.dataset.val; $('#sim-out').innerHTML = simOut(); },
@@ -2798,7 +2832,11 @@ const actions = {
   'goal-edit': (el) => goalEditSheet(+el.dataset.id),
   'goal-addto': (el) => goalAddSheet(+el.dataset.id),
   'month-move': () => { const m = ui.monthEnd; if (!m) return; R.S().monthEndDismissed = m.key; R.savePiggyTxn({ amount: m.goalAmt, goalId: 0 }); toast('Moved to your goal'); },
-  'month-piggy': () => { const m = ui.monthEnd; if (!m) return; R.S().monthEndDismissed = m.key; R.savePiggyTxn({ amount: m.left }); toast('Put in your piggy bank'); },
+  'month-piggy': () => { const m = ui.monthEnd; if (m) monthEndDo('PIGGY', m.left, m.key, m.next, !!$('#me-always')?.checked); },
+  'tl-toggle': () => { ui.tlOpen = !ui.tlOpen; render(); },
+  'tl-sort': (el) => { ui.tlSort = el.dataset.v; render(); },
+  'month-carry': () => { const m = ui.monthEnd; if (m) monthEndDo('CARRY', m.left, m.key, m.next, !!$('#me-always')?.checked); },
+  'monthend-mode': (el) => { R.setSetting('monthEndMode', el.dataset.v); render(); },
   'limit-skip': () => { const c = R.home().cycle; R.setSetting('limitDismissed', String(c.start)); },
   'toggle-limit': (el) => R.setSetting('limitAlert', el.checked),
   'csv-range': (el) => {
