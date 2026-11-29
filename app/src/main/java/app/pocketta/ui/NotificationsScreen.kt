@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -88,6 +90,11 @@ fun NotificationsScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 SwitchRow("Going over today's budget", "Once a day, right when you pass it", prefs.budgetAlert) { v -> scope.launch { repo.set("budgetAlert", v) } }
                 SwitchRow("Morning message", "Today's number, the dollar and gold, and your week on Friday", prefs.morning) { v -> scope.launch { repo.set("morning", v) } }
                 SwitchRow("End of the month", "Offers to put what's left in your piggy bank", prefs.monthEndReminder) { v -> scope.launch { repo.set("monthEndReminder", v) } }
+                if (prefs.monthEndReminder) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((m, label) in listOf("ASK" to "Ask me", "PIGGY" to "Always piggy bank", "CARRY" to "Always next month")) {
+                        FilterChip(selected = prefs.monthEndMode == m, onClick = { scope.launch { repo.set("monthEndMode", m) } }, label = { Text(label) })
+                    }
+                }
                 SwitchRow("Category over its limit", "Once a month per category, only after you pass the limit you set", prefs.limitAlert) { v -> scope.launch { repo.set("limitAlert", v) } }
                 SwitchRow("Prices are rising", "When a category runs 20% above your usual", prefs.notifyRise) { v -> scope.launch { repo.set("notifyRise", v) } }
                 SwitchRow("New version of Pocketta", "Checked every few hours, once per version", prefs.notifyUpdate) { v -> scope.launch { repo.set("notifyUpdate", v) } }

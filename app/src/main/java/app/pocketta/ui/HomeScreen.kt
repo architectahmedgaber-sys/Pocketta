@@ -168,6 +168,7 @@ fun HomeScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 }
             }
 
+            MonthEndCard(repo, s)
             // Everything else lives below the fold.
             TextButton(onClick = { more = !more }) { Text(if (more) "Hide extras" else "More: insights, converter, goals, details") }
             if (more) {

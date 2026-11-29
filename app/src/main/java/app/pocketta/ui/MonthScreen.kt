@@ -1,6 +1,9 @@
 package app.pocketta.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,6 +106,8 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
     }
     val grouped = shown.groupBy { it.epochDay }.entries.sortedByDescending { it.key }
     // Everything of this cycle by date: salary, bills, instalments, gam'eya, loan instalments and loan income.
+    var tlOpen by remember { mutableStateOf(false) }
+    var tlSort by remember { mutableIntStateOf(0) }
     val timeline = remember(bills, insts, circles, loans, loanInst, txns, prefs, cycle) {
         val items = buildItems(bills, insts, circles, loans, loanInst, txns, prefs, repo, today, cycle, -offset).toMutableList()
         for (t in txns) if (t.type == TxType.INCOME && t.source == Source.LOAN) {
@@ -291,6 +296,35 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                     )
                 }
                 items(list, key = { it.id }) { t -> TxnRow(t, categories) { nav.open(Route.Add(txnId = t.id)) } }
+            }
+            // The timeline: every transaction of this month, at the very bottom. Closed until you open it.
+            if (search.isBlank() && txns.isNotEmpty()) {
+                item(key = "tl-head") {
+                    SectionCard(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Row(Modifier.fillMaxWidth().clickable { tlOpen = !tlOpen }, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Timeline (${txns.size})", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                            Text(if (tlOpen) "▲" else "▼")
+                        }
+                        if (tlOpen) {
+                            Row(Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                for ((i, label) in listOf("Newest", "Oldest", "Biggest", "By category").withIndex()) {
+                                    FilterChip(selected = tlSort == i, onClick = { tlSort = i }, label = { Text(label) })
+                                }
+                            }
+                        }
+                    }
+                }
+                if (tlOpen) {
+                    val sorted = when (tlSort) {
+                        1 -> txns.sortedBy { it.epochDay }
+                        2 -> txns.sortedByDescending { it.base }
+                        3 -> txns.sortedWith(compareBy({ categoryLabel(categories, it.categoryId) }, { -it.epochDay }))
+                        else -> txns.sortedByDescending { it.epochDay }
+                    }
+                    items(sorted, key = { "tl" + it.id }) { t ->
+                        TxnRow(t, categories) { nav.open(Route.Add(txnId = t.id)) }
+                    }
+                }
             }
             item { Gap(16) }
         }

@@ -62,6 +62,12 @@ data class Prefs(
     val goldBuys: List<app.pocketta.core.GoldBuy> = emptyList(),
     /** At the end of the month, suggest moving what is left into the savings goal. */
     val monthEndReminder: Boolean = true,
+    /** What to do with the money left at the end of the month: ASK, PIGGY or CARRY. */
+    val monthEndMode: String = "ASK",
+    /** The month (its start day) whose end was already answered. */
+    val monthEndDone: Long = 0,
+    /** Money carried over into a month: "startDay=amount;...". */
+    val carries: String = "",
     /** Total of everything you own, saved once a day, for the wealth view. */
     val wealthHistory: List<WealthPoint> = emptyList(),
     /** The last price-rise alert sent, "cycleStartDay:category", so each one is sent once. */
@@ -178,6 +184,9 @@ data class Prefs(
                 prevGold = parseRates(m["prevGold"].orEmpty()),
                 goldBuys = app.pocketta.core.Gold.parse(m["goldBuys"].orEmpty()),
                 monthEndReminder = b("monthEndReminder", true),
+                monthEndMode = app.pocketta.core.MonthEnd.mode(m["monthEndMode"].orEmpty()),
+                monthEndDone = l("monthEndDone", 0),
+                carries = m["carries"].orEmpty(),
                 wealthHistory = WealthLog.parse(m["wealthHistory"].orEmpty()),
                 riseAlerted = m["riseAlerted"].orEmpty(),
                 updateNotified = m["updateNotified"].orEmpty(),

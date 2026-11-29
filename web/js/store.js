@@ -25,7 +25,7 @@ const DEFAULT_SETTINGS = {
   savingsPerMonth: 0, budgetAlert: true, rates: {}, lastCategory: 0, lastWallet: 0, pinHash: '', pinSalt: '', overAlert: '',
   // 1.3: look, savings goal, today's rates from the internet (your own rates still win)
   theme: 'AUTO', goalName: '', goalAmount: 0, goalSaved: 0, goals: [], piggy: [], piggyTarget: 0, piggyAuto: 0, piggyAutoPct: 0, piggyAutoDone: 0, limitAlert: true, limitDismissed: '', addFields: {},
-  lang: 'EN', goldBuys: [], monthEndReminder: true, monthEndDismissed: '',
+  lang: 'EN', goldBuys: [], monthEndReminder: true, monthEndDismissed: '', monthEndMode: 'ASK', carries: {},
   // 1.14: flexible money, household shopping reserve, weekly summary from Miqrish
   household: 0, weeklyAi: { week: '', text: '' }, weeklyAiOn: true,
   salarySteps: {}, livingBase: 0, livingOverrides: {},
@@ -829,7 +829,7 @@ export function home(today = C.todayEpoch()) {
   const aside = setAside();
   const groceries = categoryNamed('Groceries', 'EXPENSE');
   const householdSpent = s.household > 0 && groceries ? sum(spending.filter((t) => !t.source && t.categoryId === groceries)) : 0;
-  const b = C.computeBudget({ cycle, today, incomeReceived: income, salaryExpected, setAside: aside, spentBeforeToday: spentBefore, spentToday, commitments, everydaySpent: everyday, household: s.household || 0, householdSpent });
+  const b = C.computeBudget({ cycle, today, incomeReceived: income, salaryExpected, setAside: aside, spentBeforeToday: spentBefore, spentToday, commitments, everydaySpent: everyday, household: s.household || 0, householdSpent, carryIn: (s.carries && s.carries[cycle.start]) || 0 });
   const perDay = {};
   for (const t of spending) perDay[t.epochDay] = (perDay[t.epochDay] || 0) + base(t);
   const days = [];
