@@ -162,7 +162,7 @@ export function circle(c) {
 // ---------- Budget ----------
 
 export function computeBudget(i) {
-  const budget = i.incomeReceived + i.salaryExpected - i.setAside;
+  const budget = i.incomeReceived + i.salaryExpected + (i.carryIn || 0) - i.setAside;
   const spent = i.spentBeforeToday + i.spentToday;
   const daysLeft = i.cycle.daysLeftIncluding(i.today);
   const available = budget - i.spentBeforeToday - i.commitments;

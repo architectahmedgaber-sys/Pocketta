@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -287,5 +288,33 @@ fun GoalCard(repo: Repo, prefs: Prefs) {
             },
             dismissButton = { TextButton(onClick = { adding = false }) { Text("Cancel") } },
         )
+    }
+}
+
+/** The last two days of the month: a short summary and one question about what is left. Piggy bank or the new month, nothing else. */
+@Composable
+fun MonthEndCard(repo: Repo, s: app.pocketta.data.HomeState) {
+    val prefs = s.prefs
+    val b = s.budget
+    if (!prefs.monthEndReminder || b.daysLeft > 2 || b.left < 1 || prefs.monthEndDone == s.cycle.start.toEpochDay()) return
+    val scope = rememberCoroutineScope()
+    var always by remember { mutableStateOf(false) }
+    val cur = prefs.baseCurrency
+    SectionCard(container = MaterialTheme.colorScheme.secondaryContainer) {
+        Text(if (b.daysLeft > 1) "The month ends tomorrow" else "The month ends today", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.titleMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column { Text("Spent", style = MaterialTheme.typography.bodySmall); Text(Money.short(b.spent) + " " + cur, fontWeight = FontWeight.Medium) }
+            Column { Text("Budget", style = MaterialTheme.typography.bodySmall); Text(Money.short(b.budget) + " " + cur, fontWeight = FontWeight.Medium) }
+            Column { Text("Left", style = MaterialTheme.typography.bodySmall); Text(Money.short(b.left) + " " + cur, fontWeight = FontWeight.Medium) }
+        }
+        Text("What should I do with what is left?", style = MaterialTheme.typography.bodyMedium)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Button(onClick = { scope.launch { repo.monthEndApply(app.pocketta.core.MonthEnd.PIGGY, b.left, s.cycle, always) } }) { Text("🐷 Piggy bank") }
+            androidx.compose.material3.FilledTonalButton(onClick = { scope.launch { repo.monthEndApply(app.pocketta.core.MonthEnd.CARRY, b.left, s.cycle, always) } }) { Text("Next month") }
+        }
+        Row(Modifier.clickable { always = !always }, verticalAlignment = Alignment.CenterVertically) {
+            androidx.compose.material3.Checkbox(checked = always, onCheckedChange = { always = it })
+            Text("Always do this (you can change it in Notifications)", style = MaterialTheme.typography.bodySmall)
+        }
     }
 }

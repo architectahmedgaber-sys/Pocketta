@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -121,11 +125,10 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
     var favs by remember { mutableStateOf<List<Favourite>>(emptyList()) }
     LaunchedEffect(Unit) { favs = repo.favourites() }
     var typeByHand by remember { mutableStateOf(false) }
-    // The big keypad is still there, behind a button, for people who prefer it. Editing opens with it.
-    var keypadOn by remember { mutableStateOf(route.txnId != 0L) }
     var loanOpen by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(route.txnId) { if (route.txnId == 0L) runCatching { focus.requestFocus() } }
+    val amountFocus = remember { FocusRequester() }
+    LaunchedEffect(route.txnId) { if (route.txnId == 0L) runCatching { amountFocus.requestFocus() } }
 
     // Load the transaction being edited, or pick sensible defaults for a new one.
     LaunchedEffect(route.txnId, categories.isNotEmpty()) {
@@ -268,13 +271,6 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
         type == PIGGY -> "Put in piggy bank"
         else -> "Add expense"
     }
-    fun press(k: String) {
-        input = when (k) {
-            "⌫" -> input.dropLast(1)
-            "." -> if (input.contains('.')) input else if (input.isEmpty()) "0." else "$input."
-            else -> if (input == "0") k else if (input.substringAfter('.', "").length >= 2 && input.contains('.')) input else (input + k).take(10)
-        }
-    }
     Scaffold(
         topBar = {
             BackBar(title, { nav.back() }) {
@@ -352,10 +348,29 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            amount?.let { Money.fmt(it) } ?: "0",
-                            fontSize = 46.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-                            color = if (amount == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onPrimaryContainer,
+                        // A normal text field: the phone's own keyboard opens in number mode. "Next" jumps to the note.
+                        val numStyle = MaterialTheme.typography.displaySmall.copy(
+                            fontSize = 40.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        androidx.compose.foundation.text.BasicTextField(
+                            value = input,
+                            onValueChange = { v ->
+                                val t = v.replace(',', '.').replace('٫', '.').filter { it.isDigit() || it == '.' }
+                                if (t.count { it == '.' } <= 1 && t.substringAfter('.', "").length <= 2 && t.length <= 10) input = t
+                            },
+                            singleLine = true,
+                            textStyle = numStyle,
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onPrimaryContainer),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                            keyboardActions = KeyboardActions(onNext = { runCatching { focus.requestFocus() } }),
+                            decorationBox = { inner ->
+                                Box(Modifier.widthIn(min = 60.dp), contentAlignment = Alignment.Center) {
+                                    if (input.isEmpty()) Text(amount?.let { Money.fmt(it) } ?: "0", style = numStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
+                                    inner()
+                                }
+                            },
+                            modifier = Modifier.width(IntrinsicSize.Min).focusRequester(amountFocus),
                         )
                         Text(" $currency", fontSize = 18.sp, modifier = Modifier.padding(bottom = 8.dp), color = MaterialTheme.colorScheme.onPrimaryContainer)
                     }
@@ -474,8 +489,6 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                 }
                 Gap(4)
             }
-            if (keypadOn || type == PIGGY || type == TxType.TRANSFER) Keypad(::press)
-            else if (!loanIntent) OutlinedButton(onClick = { keypadOn = true }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) { Text("Amount keypad") }
             Button(
                 onClick = { save() }, enabled = canSave,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(54.dp),
@@ -537,28 +550,6 @@ private fun WalletRow(wallets: List<Pair<Long, String>>, selected: Long, onPick:
             )
         }
     }
-}
-
-@Composable
-private fun Keypad(onKey: (String) -> Unit) {
-    val keys = listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "⌫")
-    // The digits keep their usual places even when the app is in Arabic (right to left).
-    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Column(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerLow).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        for (row in keys.chunked(3)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                for (k in row) {
-                    Box(
-                        Modifier.weight(1f).height(50.dp).clip(RoundedCornerShape(14.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest).clickable { onKey(k) },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(k, fontSize = 22.sp, fontWeight = FontWeight.Medium) }
-                }
-            }
-        }
-    } }
 }
 
 @Composable
