@@ -97,6 +97,7 @@ fun WealthScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 if (v.salaryComing > 0) WLine("Salary still coming (not counted above)", Money.short(v.salaryComing) + " " + cur)
                 if (v.cash < 0) Text("Your money is below zero because Pocketta only counts what you typed. Tap Change my balance and type what you really have.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 androidx.compose.material3.OutlinedButton(onClick = { editBalance = true }) { Text("Change my balance") }
+                androidx.compose.material3.TextButton(onClick = { nav.open(Route.Explain(1)) }) { Text("How was this worked out?") }
                 WLine("Gold I bought, at today's price", Money.short(v.gold) + " " + cur)
                 val usd = v.dollars
                 if (usd != null) WLine("In dollars", "$" + Money.short(usd))

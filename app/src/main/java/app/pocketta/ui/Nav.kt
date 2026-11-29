@@ -29,6 +29,8 @@ sealed interface Route {
     data object Settings : Route
     data object Plan : Route
     data object Wealth : Route
+    /** "How was this worked out?": [tab] 0 Available balance, 1 Everything I own, 2 compare. */
+    data class Explain(val tab: Int = 0) : Route
     data object Notifications : Route
     data object Piggy : Route
     data object Goals : Route
