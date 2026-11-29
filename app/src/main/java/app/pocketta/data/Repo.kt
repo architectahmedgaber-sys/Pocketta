@@ -17,6 +17,7 @@ import app.pocketta.core.BudgetResult
 import app.pocketta.core.Circle
 import app.pocketta.ui.Emoji
 import app.pocketta.core.Cycle
+import app.pocketta.core.MonthEnd
 import app.pocketta.core.CycleMath
 import app.pocketta.core.Frequency
 import app.pocketta.core.LimitAlerts
@@ -702,7 +703,7 @@ class Repo private constructor(private val app: Context) {
                 cycle = cycle, today = today, incomeReceived = income, salaryExpected = salaryExpected, setAside = setAside,
                 spentBeforeToday = spentBefore, spentToday = spentToday, commitments = commitments, everydaySpent = everyday,
                 household = p.household, householdSpent = householdSpent,
-                carryIn = app.pocketta.core.MonthEnd.carryIn(p.carries, cycle.start.toEpochDay()),
+                carryIn = MonthEnd.carryIn(p.carries, cycle.start.toEpochDay()),
             )
         )
         val streak = streakNow(p, today, result, cycle)
@@ -1086,9 +1087,9 @@ class Repo private constructor(private val app: Context) {
         if (p.monthEndDone == key) return
         val amount = Math.floor(left * 100) / 100.0
         if (amount > 0) {
-            if (choice == app.pocketta.core.MonthEnd.PIGGY) savePiggy(amount, note = "Piggy bank (end of month)")
-            else if (choice == app.pocketta.core.MonthEnd.CARRY)
-                dao.put(SettingRow("carries", app.pocketta.core.MonthEnd.withCarry(p.carries, cycle.nextStart.toEpochDay(), amount)))
+            if (choice == MonthEnd.PIGGY) savePiggy(amount, note = "Piggy bank (end of month)")
+            else if (choice == MonthEnd.CARRY)
+                dao.put(SettingRow("carries", MonthEnd.withCarry(p.carries, cycle.nextStart.toEpochDay(), amount)))
         }
         dao.put(SettingRow("monthEndDone", key.toString()))
         if (remember) dao.put(SettingRow("monthEndMode", choice))
