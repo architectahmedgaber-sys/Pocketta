@@ -1,14 +1,14 @@
 package app.pocketta.core
 
 import java.time.LocalDate
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import org.junit.Test
+import org.junit.Assert.assertEquals
 
 class MonthEndTest {
     @Test fun carryIsStoredPerMonthAndRemoved() {
         val s = MonthEnd.withCarry("", 20000, 150.5)
-        assertEquals(150.5, MonthEnd.carryIn(s, 20000))
-        assertEquals(0.0, MonthEnd.carryIn(s, 20030))
+        assertEquals(150.5, MonthEnd.carryIn(s, 20000), 0.0001)
+        assertEquals(0.0, MonthEnd.carryIn(s, 20030), 0.0001)
         assertEquals("", MonthEnd.withCarry(s, 20000, 0.0))
     }
 
@@ -22,7 +22,7 @@ class MonthEndTest {
     @Test fun carriedMoneyRaisesTheBudget() {
         val c = CycleMath.cycleFor(LocalDate.of(2026, 12, 5), 1)
         fun budget(carry: Double) = Budget.compute(BudgetInput(c, LocalDate.of(2026, 12, 5), 1000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, carryIn = carry)).budget
-        assertEquals(1000.0, budget(0.0))
-        assertEquals(1300.0, budget(300.0))
+        assertEquals(1000.0, budget(0.0), 0.0001)
+        assertEquals(1300.0, budget(300.0), 0.0001)
     }
 }
