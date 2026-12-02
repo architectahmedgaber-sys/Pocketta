@@ -67,6 +67,25 @@ class CoreTest {
         assertEquals(12000.0 - 6100 - 1300, r.left, 0.001)
     }
 
+    @Test fun billPaidTodayIsNotTodaysSpending() {
+        val cycle = CycleMath.cycleFor(LocalDate.of(2026, 11, 18), 1)
+        fun run(paidToday: Double) = Budget.compute(
+            BudgetInput(
+                cycle = cycle, today = LocalDate.of(2026, 11, 18),
+                incomeReceived = 12000.0, salaryExpected = 0.0, setAside = 0.0,
+                spentBeforeToday = 6000.0, spentToday = 100.0 + paidToday, commitments = 1300.0 - paidToday, everydaySpent = 5000.0,
+                fixedToday = paidToday,
+            )
+        )
+        val before = run(0.0)
+        val after = run(500.0)
+        // Paying a 500 installment today changes nothing about today's allowance or what is left for today...
+        assertEquals(before.dailyAllowance, after.dailyAllowance, 0.001)
+        assertEquals(before.leftToday, after.leftToday, 0.001)
+        // ...and the money it covers is still gone from what is left this month.
+        assertEquals(before.left, after.left, 0.001)
+    }
+
     @Test fun moneyDecimalsFollowTheCurrency() {
         try {
             Money.setCurrency("JOD")

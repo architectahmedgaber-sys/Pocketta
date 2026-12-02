@@ -7,6 +7,7 @@ import java.time.LocalDate
  *
  * Budget for the cycle = income received + salary still expected − money set aside
  * (monthly share of quarterly/yearly bills and the savings amount).
+ * Bills, installments and other fixed payments are taken off the money for the days still to come (also when paid today) and are never counted as a day's own spending.
  * Today's allowance = (budget − spent before today − unpaid commitments still due this cycle) ÷ max(days left − 1, 1), where days left counts today. It is also the daily tip, so the two always agree.
  */
 data class BudgetInput(
@@ -27,6 +28,8 @@ data class BudgetInput(
     val householdSpent: Double = 0.0,
     /** Money carried over from the end of the last month, by choice. */
     val carryIn: Double = 0.0,
+    /** Part of [spentToday] that was a bill, installment, circle share or loan payment. It is taken off the days still to come, never counted as today's own spending. */
+    val fixedToday: Double = 0.0,
 )
 
 data class BudgetResult(
@@ -60,7 +63,7 @@ object Budget {
         val budget = i.incomeReceived + i.salaryExpected + i.carryIn - i.setAside
         val spent = i.spentBeforeToday + i.spentToday
         val daysLeft = i.cycle.daysLeftIncluding(i.today)
-        val available = budget - i.spentBeforeToday - i.commitments
+        val available = budget - i.spentBeforeToday - i.fixedToday - i.commitments
         val daily = available / maxOf(daysLeft - 1, 1)
         val dayIndex = i.cycle.dayIndex(i.today).coerceAtLeast(1)
         val avg = i.everydaySpent / dayIndex
@@ -77,7 +80,7 @@ object Budget {
             left = budget - spent - i.commitments,
             daysLeft = daysLeft,
             dailyAllowance = daily,
-            leftToday = daily - i.spentToday,
+            leftToday = daily - (i.spentToday - i.fixedToday),
             forecastSpend = forecast,
             forecastDiff = budget - forecast,
         )

@@ -165,7 +165,9 @@ export function computeBudget(i) {
   const budget = i.incomeReceived + i.salaryExpected + (i.carryIn || 0) - i.setAside;
   const spent = i.spentBeforeToday + i.spentToday;
   const daysLeft = i.cycle.daysLeftIncluding(i.today);
-  const available = budget - i.spentBeforeToday - i.commitments;
+  // Bills and installments paid today (fixedToday) come off the days still to come, not off today's own amount.
+  const fixedToday = i.fixedToday || 0;
+  const available = budget - i.spentBeforeToday - fixedToday - i.commitments;
   const daily = available / Math.max(daysLeft - 1, 1);
   const dayIndex = Math.max(i.cycle.dayIndex(i.today), 1);
   const avg = i.everydaySpent / dayIndex;
@@ -184,7 +186,7 @@ export function computeBudget(i) {
   return {
     flexTotal, flexSpent, flexLeft, flexSpentFraction, elapsedFraction, household,
     budget, spent, committed: i.commitments, left: budget - spent - i.commitments, daysLeft,
-    dailyAllowance: daily, leftToday: daily - i.spentToday, forecastSpend: forecast, forecastDiff: budget - forecast, avgPerDay: avg,
+    dailyAllowance: daily, leftToday: daily - (i.spentToday - fixedToday), forecastSpend: forecast, forecastDiff: budget - forecast, avgPerDay: avg,
     spentFraction, committedFraction,
   };
 }

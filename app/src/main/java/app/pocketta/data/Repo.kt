@@ -691,6 +691,9 @@ class Repo private constructor(private val app: Context) {
         val spentBefore = spending.filter { it.epochDay < t0 }.sumOf { it.base }
         val spentToday = spending.filter { it.epochDay == t0 }.sumOf { it.base }
         val everyday = spending.filter { it.source == Source.NONE }.sumOf { it.base }
+        // Bills, installments, circle shares and loan payments cover the whole month: they leave the budget but are no day's own spending.
+        fun fixed(t: Txn) = t.source == Source.BILL || t.source == Source.INSTALLMENT || t.source == Source.CIRCLE || t.source == Source.LOAN
+        val fixedToday = spending.filter { it.epochDay == t0 && fixed(it) }.sumOf { it.base }
         val salaryPosted = txns.any { it.source == Source.SALARY }
         val salaryExpected = salaryDateIn(cycle, p.salaryDay)?.let { sd -> if (!salaryPosted) salaryFor(p, sd) else 0.0 } ?: 0.0
         val all = upcoming(p, cycle.nextStart.plusDays(35))
@@ -705,10 +708,11 @@ class Repo private constructor(private val app: Context) {
                 spentBeforeToday = spentBefore, spentToday = spentToday, commitments = commitments, everydaySpent = everyday,
                 household = p.household, householdSpent = householdSpent,
                 carryIn = MonthEnd.carryIn(p.carries, cycle.start.toEpochDay()),
+                fixedToday = fixedToday,
             )
         )
         val streak = streakNow(p, today, result, cycle)
-        val perDay = spending.groupBy { it.epochDay }.mapValues { e -> e.value.sumOf { it.base } }
+        val perDay = spending.filter { !fixed(it) }.groupBy { it.epochDay }.mapValues { e -> e.value.sumOf { it.base } }
         val days = cycle.days().filter { !it.isAfter(today) }.map { it to (perDay[it.toEpochDay()] ?: 0.0) }
         return HomeState(
             prefs = p, cycle = cycle, today = today, budget = result, days = days,
