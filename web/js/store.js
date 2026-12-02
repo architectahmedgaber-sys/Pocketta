@@ -821,6 +821,9 @@ export function home(today = C.todayEpoch()) {
   const spentBefore = sum(spending.filter((t) => t.epochDay < today));
   const spentToday = sum(spending.filter((t) => t.epochDay === today));
   const everyday = sum(spending.filter((t) => !t.source));
+  // Bills, installments, circle shares and loan payments cover the whole month: no day's own spending.
+  const isFixed = (t) => t.source === 'BILL' || t.source === 'INSTALLMENT' || t.source === 'CIRCLE' || t.source === 'LOAN';
+  const fixedToday = sum(spending.filter((t) => t.epochDay === today && isFixed(t)));
   const salaryPosted = txns.some((t) => t.source === 'SALARY');
   const sdate = salaryDateIn(cycle, s.salaryDay);
   const salaryExpected = sdate != null && !salaryPosted && salaryFor(sdate) > 0 ? salaryFor(sdate) : 0;
@@ -829,9 +832,9 @@ export function home(today = C.todayEpoch()) {
   const aside = setAside();
   const groceries = categoryNamed('Groceries', 'EXPENSE');
   const householdSpent = s.household > 0 && groceries ? sum(spending.filter((t) => !t.source && t.categoryId === groceries)) : 0;
-  const b = C.computeBudget({ cycle, today, incomeReceived: income, salaryExpected, setAside: aside, spentBeforeToday: spentBefore, spentToday, commitments, everydaySpent: everyday, household: s.household || 0, householdSpent, carryIn: (s.carries && s.carries[cycle.start]) || 0 });
+  const b = C.computeBudget({ cycle, today, incomeReceived: income, salaryExpected, setAside: aside, spentBeforeToday: spentBefore, spentToday, commitments, everydaySpent: everyday, household: s.household || 0, householdSpent, carryIn: (s.carries && s.carries[cycle.start]) || 0, fixedToday });
   const perDay = {};
-  for (const t of spending) perDay[t.epochDay] = (perDay[t.epochDay] || 0) + base(t);
+  for (const t of spending.filter((t) => !isFixed(t))) perDay[t.epochDay] = (perDay[t.epochDay] || 0) + base(t);
   const days = [];
   for (let d = cycle.start; d <= today && d < cycle.nextStart; d++) days.push([d, perDay[d] || 0]);
   return {
