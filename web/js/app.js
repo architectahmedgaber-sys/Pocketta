@@ -222,7 +222,7 @@ function render() {
   if (ui.locked) { app.innerHTML = lockScreen(); $('#pin')?.focus(); return; }
   if (!R.S().onboarded) { app.innerHTML = onboarding(); return; }
   const c = cur();
-  const pages = { home, spend, commit, more, add, income, tagsPage, tagDetail, catMonth, categories, currencyPage, settings, plan, layers: layersPage, trajectoryPage, reconcilePage, wealthPage, piggyPage, goalsPage, monthPlanPage, reportPage, searchPage, assistant: assistantPage };
+  const pages = { home, spend, commit, more, add, income, tagsPage, tagDetail, catMonth, categories, currencyPage, settings, plan, layers: layersPage, trajectoryPage, reconcilePage, wealthPage, explainPage, piggyPage, goalsPage, monthPlanPage, reportPage, searchPage, assistant: assistantPage };
   const page = pages[c.r === 'currencies' ? 'currencyPage' : c.r] || home;
   if (isTab(c.r)) {
     const tabBtn = ([r, l]) => `<button class="tab ${c.r === r ? 'on' : ''}" data-act="tab" data-r="${r}"><span class="ti">${licon(r)}</span><span>${esc(l)}</span></button>`;
@@ -730,7 +730,7 @@ function reconFixSheet() {
       <div class="row-flex line"><span class="grow">Before</span><span>${C.fmt(bal)} ${esc(cur)}</span></div>
       <div class="row-flex line"><span class="grow">Fix</span><span>${upDown(delta)} ${esc(cur)}</span></div>
       <div class="row-flex line"><span class="grow">After</span><b>${C.fmt(actual)} ${esc(cur)}</b></div>
-      <div class="small">It is not counted as spending or income, so your month and your usual spending do not change.</div>` + field('note', 'Note (optional)', ''),
+      <div class="small">This changes the recorded account balance and may change Available. It stays separate from income and spending, so your spending history stays accurate.</div>` + field('note', 'Note (optional)', ''),
     onSave: (el) => { R.reconcileAdjust(f.wallet, actual, val(el, 'note')); ui.recon = reconBlank(); },
   });
 }
@@ -2639,8 +2639,30 @@ function wealthPage() {
   }
   if (w.salaryComing > 0) total += ln('Salary still coming (not counted above)', `${money(w.salaryComing)} ${cur}`);
   if (w.cash < 0) total += `<div class="small bad-t">Your money is below zero because Pocketta only counts what you typed. Tap Change my balance and type what you really have.</div><div class="gap8"></div>`;
-  total += `<button class="btn tonal wide" data-act="edit-balance">Change my balance</button>`;
+  total += `<button class="btn tonal wide" data-act="open" data-r="explainPage">See income, spending and balance corrections</button><div class="gap8"></div><button class="btn tonal wide" data-act="edit-balance">Change my balance</button><div class="small">A change is saved as a balance correction, separate from income and spending.</div>`;
   return topbar('Everything I own') + `<main class="page">${card(total)}${card(time)}</main>`;
+}
+
+function explainPage() {
+  const e = R.explainBalances(), cur = base();
+  const line = (x) => {
+    const items = x.items || [];
+    const rows = items.map((i) => {
+      const date = i.day == null ? '' : ` · ${esc(C.fmtDay(i.day))}`;
+      const val = `${i.direction > 0 ? '+' : i.direction < 0 ? '−' : ''}${money(i.amount)} ${esc(cur)}`;
+      const row = `<div class="pline"><span>${esc(i.title)}${date}${i.id ? ' · Edit' : ''}</span><span class="b">${val}</span></div>`;
+      return i.id ? `<button class="plain wide tap" data-act="edit-txn" data-id="${i.id}">${row}</button>` : row;
+    }).join('');
+    const summary = `<div class="pline"><span>${esc(x.title)}${items.length ? ' ▸' : ''}</span><span class="b">${x.amount >= 0 ? '+' : '−'}${money(Math.abs(x.amount))} ${esc(cur)}</span></div>`;
+    return items.length ? `<details class="line"><summary>${summary}</summary><div class="inset">${rows}</div></details>` : summary;
+  };
+  const section = (title, total, lines, note) => card(`${label(title)}<div class="big-n">${money(total)} ${esc(cur)}</div><div class="small">${note}</div><div class="gap8"></div>${lines.map(line).join('')}`);
+  return topbar('Where the balance comes from') + `<main class="page">
+    <div class="small">Open a line to see its entries. Tap an income or expense to correct that record.</div>
+    ${section('Available', e.available, e.availableLines, 'What remains for this month after spending, commitments and money set aside.')}
+    ${section('Everything I own', e.mine, e.mineLines, 'Your account, piggy bank and gold. Balance corrections are separate from income and spending.')}
+    <button class="btn tonal wide" data-act="edit-balance">Correct my real balance</button>
+  </main>`;
 }
 
 // ---------- Plan ahead: can I afford this, what if I save, emergency mode ----------
@@ -3400,7 +3422,7 @@ const actions = {
   },
   'edit-balance': () => sheet({
     title: 'How much money do I have now?',
-    body: numField('bal', 'My money', Math.round(R.wealth().cash), { suffix: base(), keepZero: true }) + `<div class="small">Type the real total of your cash, bank and mobile wallet. Pocketta fixes the rest.</div>`,
+    body: numField('bal', 'My money', R.wealth().cash, { suffix: base(), keepZero: true }) + `<div class="small">Type the exact total of your cash, bank and mobile wallet. Pocketta records the difference as a balance correction, not income or spending.</div>`,
     onSave: (root) => { const v = num(root, 'bal'); if (v == null || isNaN(v)) return 'Type a number'; R.setBalance(v); },
   }),
   'edit-inst': (el) => instEditor(R.byId(R.data.installments, +el.dataset.id)),

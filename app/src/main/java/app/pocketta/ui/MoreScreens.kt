@@ -235,7 +235,7 @@ fun IncomeScreen(repo: Repo, nav: Nav, prefs: Prefs) {
 @Composable
 fun BalanceDialog(repo: Repo, prefs: Prefs, current: Double, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var value by remember { mutableStateOf(numText(Math.round(current).toDouble())) }
+    var value by remember { mutableStateOf(numText(current)) }
     FormDialog(
         "How much money do I have now?",
         onDismiss = onClose,
@@ -247,7 +247,7 @@ fun BalanceDialog(repo: Repo, prefs: Prefs, current: Double, onClose: () -> Unit
         },
     ) {
         NumberField("My money", value, { value = it }, suffix = prefs.baseCurrency)
-        Text("Type the real total of your cash, bank and mobile wallet. Pocketta fixes the rest.", style = MaterialTheme.typography.bodySmall)
+        Text("Type the exact total of your cash, bank and mobile wallet. Pocketta records the difference as a balance correction, not as income or spending.", style = MaterialTheme.typography.bodySmall)
     }
 }
 
