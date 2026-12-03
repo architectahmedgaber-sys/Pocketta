@@ -91,9 +91,22 @@ fun NotificationsScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 SwitchRow("Morning message", "Your free money, the dollar and gold, and your week on Friday", prefs.morning) { v -> scope.launch { repo.set("morning", v) } }
                 SwitchRow("End of the month", "Offers to put what's left in your piggy bank", prefs.monthEndReminder) { v -> scope.launch { repo.set("monthEndReminder", v) } }
                 if (prefs.monthEndReminder) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for ((m, label) in listOf("ASK" to "Ask me", "PIGGY" to "Always piggy bank", "CARRY" to "Always next month")) {
+                    for ((m, label) in listOf("ASK" to "Ask me", "PIGGY" to "Always all to piggy bank", "CARRY" to "Always let it carry on", "FIXED" to "Always a fixed amount", "PCT" to "Always a percent")) {
                         FilterChip(selected = prefs.monthEndMode == m, onClick = { scope.launch { repo.set("monthEndMode", m) } }, label = { Text(label) })
                     }
+                }
+                if (prefs.monthEndMode == "FIXED" || prefs.monthEndMode == "PCT") {
+                    var valueText by remember(prefs.monthEndMode) { mutableStateOf(numText(prefs.monthEndValue)) }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = valueText,
+                        onValueChange = { v -> valueText = v; scope.launch { repo.set("monthEndValue", (parseNumber(v) ?: 0.0).coerceAtLeast(0.0)) } },
+                        singleLine = true,
+                        label = { Text(if (prefs.monthEndMode == "PCT") "Percent of what is left" else "Amount to move") },
+                        suffix = { Text(if (prefs.monthEndMode == "PCT") "%" else prefs.baseCurrency) },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                        shape = FieldShape,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
                 SwitchRow("Category over its limit", "Once a month per category, only after you pass the limit you set", prefs.limitAlert) { v -> scope.launch { repo.set("limitAlert", v) } }
                 SwitchRow("Gentle alerts on Today", "A calm note about your spending pace, and small spending that adds up. Each shows once a month and can be closed", prefs.gentleAlerts) { v -> scope.launch { repo.set("gentleAlerts", v) } }

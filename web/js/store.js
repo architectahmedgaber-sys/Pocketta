@@ -25,7 +25,7 @@ const DEFAULT_SETTINGS = {
   savingsPerMonth: 0, budgetAlert: true, rates: {}, lastCategory: 0, lastWallet: 0, pinHash: '', pinSalt: '', overAlert: '',
   // 1.3: look, savings goal, today's rates from the internet (your own rates still win)
   theme: 'AUTO', goalName: '', goalAmount: 0, goalSaved: 0, goals: [], piggy: [], piggyTarget: 0, piggyAuto: 0, piggyAutoPct: 0, piggyAutoDone: 0, limitAlert: true, limitDismissed: '', addFields: {},
-  lang: 'EN', goldBuys: [], monthEndReminder: true, monthEndDismissed: '', monthEndMode: 'ASK', carries: {},
+  lang: 'EN', goldBuys: [], monthEndReminder: true, monthEndDismissed: '', monthEndMode: 'ASK', monthEndValue: 0, carries: {},
   // 1.14: flexible money, household shopping reserve, weekly summary from Miqrish
   household: 0, weeklyAi: { week: '', text: '' }, weeklyAiOn: true,
   salarySteps: {}, livingBase: 0, livingOverrides: {},
@@ -1299,6 +1299,20 @@ function piggyCategory(kind) {
   return id;
 }
 /** "Piggy" as a kind of spending: recorded with the expenses, counts against what is left, and goes into the piggy bank by itself. */
+/**
+ * End of the month: moves the chosen part of what is left to the piggy bank, once per month. The rest carries on by itself
+ * (Available starts from the real balance), so nothing else is recorded. Returns the amount moved.
+ */
+export function monthEndApply(key, left, mode, value = 0, remember = false) {
+  const s = S();
+  if (s.monthEndDismissed === key) return 0;
+  const amount = C.monthEndAmount(mode, value, left);
+  if (amount > 0) savePiggyTxn({ amount, note: 'Piggy bank (end of month)' });
+  s.monthEndDismissed = key;
+  if (remember) { s.monthEndMode = mode; if (mode === 'FIXED' || mode === 'PCT') s.monthEndValue = Number(value) || 0; }
+  changed();
+  return amount;
+}
 export function savePiggyTxn({ amount, goalId = -1, epochDay = C.todayEpoch(), note = '', tags = [] }) {
   if (!(amount > 0)) return false;
   data.txns.push(txn({ type: 'EXPENSE', amount, walletId: defaultWallet(), categoryId: piggyCategory('EXPENSE'), note: note || 'Piggy bank', epochDay, source: 'PIGGY', sourceId: goalId, tags: normTags(tags) }));

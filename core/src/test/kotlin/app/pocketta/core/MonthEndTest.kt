@@ -19,6 +19,24 @@ class MonthEndTest {
         assertEquals("ASK", MonthEnd.mode("nonsense"))
     }
 
+    @Test fun piggyAmountMovesOnlyWhatWasChosen() {
+        assertEquals(500.0, MonthEnd.piggyAmount(MonthEnd.PIGGY, 0.0, 500.0), 0.0001)
+        assertEquals(0.0, MonthEnd.piggyAmount(MonthEnd.CARRY, 0.0, 500.0), 0.0001)
+        assertEquals(0.0, MonthEnd.piggyAmount(MonthEnd.ASK, 100.0, 500.0), 0.0001)
+        assertEquals(200.0, MonthEnd.piggyAmount(MonthEnd.FIXED, 200.0, 500.0), 0.0001)
+        assertEquals(500.0, MonthEnd.piggyAmount(MonthEnd.FIXED, 900.0, 500.0), 0.0001)
+        assertEquals(125.5, MonthEnd.piggyAmount(MonthEnd.PCT, 25.1, 500.0), 0.0001)
+        assertEquals(500.0, MonthEnd.piggyAmount(MonthEnd.PCT, 150.0, 500.0), 0.0001)
+        assertEquals(0.0, MonthEnd.piggyAmount(MonthEnd.FIXED, -5.0, 500.0), 0.0001)
+        assertEquals(0.0, MonthEnd.piggyAmount(MonthEnd.PIGGY, 0.0, -20.0), 0.0001)
+        assertEquals(33.33, MonthEnd.piggyAmount(MonthEnd.PCT, 33.333, 100.0), 0.0001)
+    }
+
+    @Test fun newModesAreKnown() {
+        assertEquals("FIXED", MonthEnd.mode("FIXED"))
+        assertEquals("PCT", MonthEnd.mode("PCT"))
+    }
+
     @Test fun carriedMoneyRaisesTheBudget() {
         val c = CycleMath.cycleFor(LocalDate.of(2026, 12, 5), 1)
         fun budget(carry: Double) = Budget.compute(BudgetInput(c, LocalDate.of(2026, 12, 5), 1000.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, carryIn = carry)).budget
