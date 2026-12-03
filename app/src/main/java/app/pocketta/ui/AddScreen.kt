@@ -151,7 +151,7 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
             date = LocalDate.ofEpochDay(t.epochDay)
             loaded = true
         } else if (walletId == 0L) {
-            walletId = repo.newRecordWallet()
+            walletId = if (route.wallet != 0L) route.wallet else repo.newRecordWallet()
             if (route.amount > 0 && input.isEmpty()) input = numText(route.amount)
             if (route.note.isNotBlank() && noteField.isEmpty()) noteField = route.note
             if (route.currency.isNotBlank() && route.currency in prefs.currencies) currency = route.currency

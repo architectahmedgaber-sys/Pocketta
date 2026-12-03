@@ -133,7 +133,7 @@ private fun ReserveRow(v: ReserveView, today: LocalDate, cur: String, onClick: (
 
 /** Add or edit money kept apart: amount, what for, a rough date, once or monthly, and a preview of the numbers. */
 @Composable
-private fun ReserveDialog(repo: Repo, s: HomeState, existing: Reserve?, cur: String, onClose: () -> Unit) {
+internal fun ReserveDialog(repo: Repo, s: HomeState, existing: Reserve?, cur: String, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var cats by remember { mutableStateOf<List<Category>>(emptyList()) }
     LaunchedEffect(Unit) { cats = repo.reserveCategories() }
@@ -146,9 +146,9 @@ private fun ReserveDialog(repo: Repo, s: HomeState, existing: Reserve?, cur: Str
     val old = s.reserves.firstOrNull { it.reserve.id == existing?.id }?.remaining ?: 0.0
     val reservedAfter = (s.reserved - old + value).coerceAtLeast(0.0)
     FormDialog(
-        title = if (existing == null) "Set money apart for something coming" else "Edit what is set apart",
+        title = if (existing == null || existing.id == 0L) "Set money apart for something coming" else "Edit what is set apart",
         onDismiss = onClose, saveEnabled = value > 0 && (catId != null || name.isNotBlank()), saveLabel = "Set it apart",
-        onDelete = if (existing == null) null else fun() { scope.launch { repo.deleteReserve(existing.id); onClose() } },
+        onDelete = if (existing == null || existing.id == 0L) null else fun() { scope.launch { repo.deleteReserve(existing.id); onClose() } },
         onSave = {
             scope.launch {
                 val cat = cats.firstOrNull { it.id == catId }

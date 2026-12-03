@@ -70,6 +70,8 @@ fun MoreScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
         MoreCard("🎯", "Goals", "Umra, a car, a laptop, each with its own date") { nav.open(Route.Goals) }
         MoreCard("🏦", "Everything I own", "Your money and gold in one number, in dollars and gold, and how it changed") { nav.open(Route.Wealth) }
         MoreCard("🧩", "Spending layers", "Fixed, essential and optional, the days you spend on, and your buying power") { nav.open(Route.Layers) }
+        MoreCard("📈", "Spending path", "Everyday spending so far against earlier months, as a range") { nav.open(Route.Trajectory) }
+        MoreCard("⚖️", "Match my balance", "Type your real balance, see the difference, add what is missing or fix it") { nav.open(Route.Reconcile) }
         MoreCard("🧮", "Plan ahead", "Can I afford this? What if I save? When money runs short") { nav.open(Route.Plan) }
         MoreCard("💰", "Income & salary", "Your monthly salary, other income, money set aside") { nav.open(Route.Income) }
         MoreCard("📊", "Category by month", "Pick a category or tag: total, every day, and all its spending") { nav.open(Route.CategoryMonth()) }
