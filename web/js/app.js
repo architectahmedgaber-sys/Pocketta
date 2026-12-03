@@ -11,7 +11,7 @@ import * as X from './extras.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = '1.36.1'; // overwritten from version.txt at publish time (pages.yml)
+const VERSION = '1.37.1'; // overwritten from version.txt at publish time (pages.yml)
 
 const ICON = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -28,12 +28,31 @@ const ICON = {
   right: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
   share: 'M16 5l-1.42 1.42-1.59-1.59V16h-1.98V4.83L9.42 6.42 8 5l4-4 4 4zm4 5v11c0 1.1-.9 2-2 2H6a2 2 0 0 1-2-2V10c0-1.11.89-2 2-2h3v2H6v11h12V10h-3V8h3a2 2 0 0 1 2 2z',
 };
+// Thin line icons for the bar and the lists (emoji stay for categories only).
+const LINE = {
+  home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  spend: 'M4 6h16v14H4z M4 10h16 M8 3v4 M16 3v4',
+  commit: 'M9 6h11 M9 12h11 M9 18h11 M3.5 6l1.5 1.5L7 5 M3.5 12l1.5 1.5L7 11 M3.5 18l1.5 1.5L7 17',
+  assistant: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16v4 M17 18h4',
+  more: 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z',
+  info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v6 M12 7.5v.5',
+  search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4',
+  wallet: 'M3 7a2 2 0 0 1 2-2h13v4 M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z M16 14.5h.5',
+  tag: 'M3 12V4h8l10 10-8 8z M7.5 8v.5',
+  target: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z',
+  chart: 'M4 20V4 M4 20h16 M8 16v-5 M13 16V8 M18 16v-8',
+  bell: 'M6 17V11a6 6 0 0 1 12 0v6l1.5 2h-15z M10 21h4',
+  cloud: 'M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17 8.5a4.75 4.75 0 0 1 0 9.5z',
+  scale: 'M12 4v16 M7 20h10 M5 7h14 M5 7l-3 7a3 3 0 0 0 6 0z M19 7l-3 7a3 3 0 0 0 6 0z',
+  coins: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 9.5c0-1 1-1.5 3-1.5s3 .5 3 1.5-1 1.5-3 1.5-3 .5-3 1.5 1 1.5 3 1.5 3-.5 3-1.5',
+};
+const licon = (n, size = 24) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="${LINE[n]}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 const icon = (n, size = 24) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" aria-hidden="true"><path d="${ICON[n]}" fill="currentColor"/></svg>`;
 
-// Four tabs; the gold add button sits in the middle of the bar. Miqrish (the assistant) is opened from Today.
-const TABS = [['home', 'Today'], ['spend', 'Month'], ['commit', 'Commitments'], ['more', 'More']];
+// Five tabs: Today, Month, Commitments, Miqrish, More. Adding is the green Add button on Today, Month and Commitments.
+const TABS = [['home', 'Today'], ['spend', 'Month'], ['commit', 'Commitments'], ['assistant', 'Miqrish'], ['more', 'More']];
 // Pages that draw their own top bar (so they are not wrapped in the usual page container).
-const SELF_WRAPPED = new Set(['more']);
+const SELF_WRAPPED = new Set(['more', 'assistant']);
 
 // ---------- UI state ----------
 
@@ -205,10 +224,9 @@ function render() {
   const pages = { home, spend, commit, more, add, income, tagsPage, tagDetail, catMonth, categories, currencyPage, settings, plan, layers: layersPage, trajectoryPage, reconcilePage, wealthPage, piggyPage, goalsPage, monthPlanPage, reportPage, searchPage, assistant: assistantPage };
   const page = pages[c.r === 'currencies' ? 'currencyPage' : c.r] || home;
   if (isTab(c.r)) {
-    const tabBtn = ([r, l]) => `<button class="tab ${c.r === r ? 'on' : ''}" data-act="tab" data-r="${r}"><span class="ti">${icon(r)}</span><span>${esc(l)}</span></button>`;
-    const addBtn = `<button class="tab add" data-act="open" data-r="add" aria-label="Add"><span class="ti">${icon('add')}</span><span>Add</span></button>`;
+    const tabBtn = ([r, l]) => `<button class="tab ${c.r === r ? 'on' : ''}" data-act="tab" data-r="${r}"><span class="ti">${licon(r)}</span><span>${esc(l)}</span></button>`;
     app.innerHTML = (SELF_WRAPPED.has(c.r) ? page(c) : `<main class="page wide">${page(c)}</main>`) +
-      `<nav class="tabs">${tabBtn(TABS[0])}${tabBtn(TABS[1])}${addBtn}${tabBtn(TABS[2])}${tabBtn(TABS[3])}</nav>`;
+      `<nav class="tabs">${TABS.map(tabBtn).join('')}</nav>`;
   } else {
     app.innerHTML = page(c);
   }
@@ -233,6 +251,7 @@ function applyTheme() {
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute('content', dark ? '#0b100e' : '#17493a'));
 }
 
+const EXPLAIN = {"Free": "Available minus reserved. Spend it freely without touching your commitments or plans.", "Actual balance": "All the money you really have now in your wallets and accounts.", "Available": "What is left until the end of the month after the commitments you have not paid yet.", "Reserved": "Money kept apart for something coming (a trip, a gift, a month of orders). It comes off the free money until you really spend it."};
 function home() {
   R.ensureSalary();
   runAutoPost();
@@ -254,10 +273,17 @@ function home() {
   if (b.budget <= 0 && s.salaryExpected <= 0) {
     html += card(`<b>Add your salary to see your available and free money</b><div class="small">Tap here to set it</div>`, 'tap', 'data-act="open" data-r="income"');
   }
-  // The one big thing: what is left until the end of the month. Below it, what is really free after what you set apart.
-  html += card(`<div class="hero-t">Available until the end of the month</div>
-    <div class="hero-n ${b.left < 0 ? 'over' : ''}"><span id="hero-amt" data-v="${b.left}">${money(b.left)}</span><span class="hero-c"> ${esc(cur)}</span></div>
-    <div class="small hero-s">${b.daysLeft} days left · Income minus spending and commitments</div>`, 'hero green');
+  // The one big number: what is free (available minus reserved). Under it the three numbers behind it; each opens a short explanation.
+  const freeMode = b.budget > 0;
+  const heroV = freeMode ? s.free : b.left;
+  html += card(`<div class="row-flex"><div class="hero-t grow">${freeMode ? 'Free this month' : 'Available until the end of the month'}</div>${licon('info', 20)}</div>
+    <div class="hero-n ${heroV < 0 ? 'over' : ''}"><span id="hero-amt" data-v="${heroV}">${money(heroV)}</span><span class="hero-c"> ${esc(cur)}</span></div>
+    <div class="small hero-s">${freeMode ? 'Spend it without touching bills or reserved money' : `${b.daysLeft} days left · Income minus spending and commitments`}</div>`, 'hero green tap', 'data-act="explain" data-k="Free"');
+  if (freeMode) {
+    const actual = Object.values(R.balances()).reduce((x, v) => x + v, 0);
+    const chip = (l, v, cls, k) => `<button class="numchip" data-act="explain" data-k="${k}"><span class="small">${esc(l)}</span><b class="${cls}">${money(v)}</b></button>`;
+    html += `<div class="numchips">${chip('Actual balance', actual, 'good-t', 'Actual balance')}${chip('Reserved', s.reserved, 'warn-t', 'Reserved')}${chip('Available', b.left, '', 'Available')}</div>`;
+  }
   if (b.budget > 0) html += freeBlock(s);
   if (R.S().gentleAlerts !== false) {
     if (s.pace) html += paceCard(s.pace);
@@ -309,7 +335,7 @@ function home() {
       line('Still to pay this month', '−' + money(b.committed)) +
       line('Left', money(b.left), true));
   }
-  return html + '<div class="spacer"></div>' + `<button class="fab-ai" data-act="open" data-r="assistant" aria-label="Miqrish">🪙</button>`;
+  return html + '<div class="spacer"></div>' + fab('Add', 'open', 'data-r="add"');
 }
 
 function dayBars(s) {
@@ -502,10 +528,7 @@ function freeBlock(s) {
     return `<div class="row-flex line tap" data-act="edit-reserve" data-id="${r.id}"><div class="grow"><div class="ellipsis">${esc(emoji + ' ' + r.name)}</div><div class="small">${esc(sub)}</div>${r.gradual && r.amount > 0 ? progress(v.matched / r.amount, 'warn') : ''}</div><b class="warn-t">${money(v.remaining)}</b></div>`;
   }).join('');
   const household = s.householdLeft > 0 ? `<div class="row-flex line"><div class="grow"><div class="ellipsis">🛒 Household shopping</div><div class="small">Groceries use it first · taken off little by little</div></div><b class="warn-t">${money(s.householdLeft)}</b></div>` : '';
-  return `<div class="eq-row">${cell('Free for real', s.free, s.free < 0 ? 'bad' : 'good')}<i>=</i>${cell('Available', b.left)}<i>−</i>${cell('Reserved', s.reserved, 'warn')}</div>` +
-    card(`<div class="row-flex"><div class="grow"><b>Free for real</b><div class="small">What you can spend without touching your plans</div></div><b class="big-n ${s.free < 0 ? 'bad-t' : 'good-t'}">${money(s.free)} ${esc(cur)}</b></div>
-      <div class="small">It can be 0 one day and spent all at once the next. There is no number for each day.</div>`, s.free < 0 ? 'tonal' : 'tonal green-soft') +
-    card(`<div class="row-flex"><div class="grow">${label('Reserved for what is coming')}</div><button class="btn text" data-act="add-reserve">+ Add</button></div>` +
+  return card(`<div class="row-flex"><div class="grow">${label('Reserved for what is coming')}</div><button class="btn text" data-act="add-reserve">+ Add</button></div>` +
       (household + rows || `<div class="small">Money you set apart for a trip, a gift or a month of orders. It comes off the free money until you really spend it.</div>`));
 }
 const catEmojiFor = (name) => { const c = R.data.categories.find((x) => x.name === name); return (c && c.emoji) || '📌'; };
@@ -1096,7 +1119,7 @@ function spend() {
     }).join(''));
   }
   html += `<div class="pad"><input class="search" id="spend-search" type="search" placeholder="Search notes and categories" value="${esc(ui.spendSearch)}"></div>
-    <div id="spend-list">${spendList(txns)}</div>${txns.length ? timelineCard(txns) : ''}<div class="spacer"></div>`;
+    <div id="spend-list">${spendList(txns)}</div>${txns.length ? timelineCard(txns) : ''}<div class="spacer"></div>` + fab('Add', 'open', 'data-r="add"');
   return html;
 }
 
@@ -2666,23 +2689,16 @@ function planEntryCard() {
 }
 
 function more() {
-  const big = (emoji, title, sub, r) => `<div class="card bigcard tap" data-act="open" data-r="${r}"><span class="bigicon">${emoji}</span>
-    <div class="grow"><div class="mid">${esc(title)}</div><div class="small">${esc(sub)}</div></div><span class="chev">›</span></div>`;
-  return topbar('Settings & more') + `<main class="page more">` +
-    big('📅', 'Month plan', 'Every month like your spreadsheet: income, installments, living, what is left', 'monthPlanPage') +
-    big('🐷', 'Piggy bank', 'Everything you saved, month by month', 'piggyPage') +
-    big('🎯', 'Goals', 'Umra, a car, a laptop, each with its own date', 'goalsPage') +
-    big('🏦', 'Everything I own', 'Your money and gold in one number, in dollars and gold, and how it changed', 'wealthPage') +
-    big('🧩', 'Spending layers', 'Fixed, essential and optional, the days you spend on, and your buying power', 'layers') +
-    big('📈', 'Spending path', 'Everyday spending so far against earlier months, as a range', 'trajectoryPage') +
-    big('⚖️', 'Match my balance', 'Type your real balance, see the difference, add what is missing or fix it', 'reconcilePage') +
-    big('🧮', 'Plan ahead', 'Can I afford this? What if I save? When money runs short', 'plan') +
-    big('💰', 'Income & salary', 'Your monthly salary, other income, money set aside', 'income') +
-    big('📊', 'Category by month', 'Pick a category or tag: total, every day, and all its spending', 'catMonth') +
-    big('#️⃣', 'Tags', 'Weddings, trips, projects: see the total of each across categories', 'tagsPage') +
-    big('🏷️', 'Categories', 'Categories, sub-categories and monthly limits', 'categories') +
-    big('💱', 'Currencies & gold', "Convert money and gold, today's prices, your own rates", 'currencies') +
-    big('⚙️', 'Settings', 'Month start, look, savings goal, PIN lock, backup', 'settings') +
+  const row = (ic, title, sub, r) => `<div class="more-row tap" data-act="open" data-r="${r}"><span class="more-ic">${licon(ic, 22)}</span>
+    <div class="grow"><div>${esc(title)}</div><div class="small">${esc(sub)}</div></div><span class="chev">›</span></div>`;
+  const group = (title, rows) => card(label(title) + rows);
+  return topbar('More') + `<main class="page more">` +
+    `<div class="card tap more-search" data-act="open" data-r="searchPage">${licon('search', 22)}<span class="muted">Search every screen and setting</span></div>` +
+    group('Accounts & wallets', row('wallet', 'Match my balance', 'Type your real balance, see the difference, add what is missing or fix it', 'reconcilePage') + row('coins', 'Currencies & gold', "Convert money and gold, today's prices, your own rates", 'currencies')) +
+    group('Categories & tags', row('tag', 'Categories', 'Categories, sub-categories and monthly limits', 'categories') + row('tag', 'Tags', 'Weddings, trips, projects: see the total of each across categories', 'tagsPage') + row('chart', 'Category by month', 'Pick a category or tag: total, every day, and all its spending', 'catMonth')) +
+    group('Goals & saving', row('target', 'Goals', 'Umra, a car, a laptop, each with its own date', 'goalsPage') + row('wallet', 'Piggy bank', 'Everything you saved, month by month', 'piggyPage') + row('spend', 'Month plan', 'Every month like your spreadsheet: income, installments, living, what is left', 'monthPlanPage') + row('wallet', 'Income & salary', 'Your monthly salary, other income, money set aside', 'income') + row('coins', 'Everything I own', 'Your money and gold in one number, in dollars and gold, and how it changed', 'wealthPage')) +
+    group('Reports & insights', row('chart', 'Spending path', 'Everyday spending so far against earlier months, as a range', 'trajectoryPage') + row('more', 'Spending layers', 'Fixed, essential and optional, the days you spend on, and your buying power', 'layers') + row('scale', 'Plan ahead', 'Can I afford this? What if I save? When money runs short', 'plan')) +
+    group('Look & settings', row('cloud', 'Settings', 'Month start, look, savings goal, PIN lock, backup', 'settings')) +
     `<div class="card bigcard tap dangercard" data-act="reset-all"><span class="bigicon">🗑️</span>
     <div class="grow"><div class="mid" style="color:var(--error)">Start over</div><div class="small">Delete all my data and begin from zero</div></div><span class="chev">›</span></div></main>`;
 }
@@ -3392,6 +3408,10 @@ const actions = {
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       toast('Saved to your downloads');
     } catch (e) { toast('Could not save the file'); }
+  },
+  'explain': (el) => {
+    const k = el.dataset.k;
+    sheet({ title: k === 'Free' ? 'Free this month' : k, body: `<p>${esc(EXPLAIN[k] || '')}</p>`, saveLabel: 'OK', onSave: () => {} });
   },
   'copy-text': (el) => { navigator.clipboard?.writeText(el.dataset.text).then(() => toast('Copied')).catch(() => {}); },
   'privacy': () => {

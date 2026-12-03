@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -99,6 +101,8 @@ fun HomeScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                     Text(s.cycle.end.format(monthFmt), style = MaterialTheme.typography.headlineMedium)
                     Text("${b.daysLeft} days left in this month", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                IconButton(onClick = { nav.open(Route.Search) }) { Icon(LineIcons.Search, contentDescription = "Search") }
+                IconButton(onClick = { nav.open(Route.Notifications) }) { Icon(LineIcons.Bell, contentDescription = "Notifications") }
                 IconButton(onClick = { nav.open(Route.Settings) }) { Icon(Icons.Filled.Settings, contentDescription = "Settings") }
             }
             if (prefs.updateVersion.isNotEmpty() && prefs.updateUrl.isNotEmpty() && Online.isNewer(prefs.updateVersion, BuildConfig.VERSION_NAME)) {
@@ -114,28 +118,58 @@ fun HomeScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 }
             }
 
-            // The one big thing: what is left until the end of the month. Below it, what is really free after what you set apart.
+            // The one big number: what is free (available minus what is reserved). Under it the three numbers behind it; each opens a short explanation.
+            val freeMode = b.budget > 0
+            val heroValue = if (freeMode) s.free else b.left
+            val balances by remember { repo.balancesFlow() }.collectAsState(initial = emptyMap())
+            var explain by remember { mutableStateOf<String?>(null) }
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                     .background(Brush.linearGradient(HeroGradient))
-                    .clickable { nav.open(Route.Explain(0)) }
+                    .clickable { explain = "Free" }
                     .padding(20.dp)
             ) {
-                Text("Available until the end of the month", color = HeroText.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (freeMode) "Free this month" else "Available until the end of the month", color = HeroText.copy(alpha = 0.9f), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Icon(LineIcons.Info, contentDescription = null, tint = HeroText.copy(alpha = 0.8f), modifier = Modifier.size(20.dp))
+                }
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
-                        Money.short(shownAmount.value.toDouble()), fontSize = 54.sp, fontWeight = FontWeight.Light,
-                        color = if (b.left < 0) Color(0xFFF2B8A8) else GoldLight, maxLines = 1,
+                        Money.short(if (freeMode) heroValue else shownAmount.value.toDouble()), fontSize = 48.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (heroValue < 0) Color(0xFFF6C9BC) else GoldLight, maxLines = 1,
                         style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     )
-                    Text(" $cur", fontSize = 16.sp, fontWeight = FontWeight.Normal, color = HeroText, modifier = Modifier.padding(bottom = 10.dp))
+                    Text(" $cur", fontSize = 16.sp, fontWeight = FontWeight.Normal, color = HeroText, modifier = Modifier.padding(bottom = 8.dp))
                 }
-                Gap(6)
-                Text("${b.daysLeft} days left · Income minus spending and commitments", color = HeroText.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
-                Text("Tap to see how it was calculated", color = HeroText.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
+                Gap(4)
+                Text(
+                    if (freeMode) "Spend it without touching bills or reserved money" else "${b.daysLeft} days left · Income minus spending and commitments",
+                    color = HeroText.copy(alpha = 0.9f), style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            if (freeMode) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NumberChip("Actual balance", Money.short(balances.values.sum()), Good, Modifier.weight(1f)) { explain = "Actual balance" }
+                    NumberChip("Reserved", Money.short(s.reserved), Reserved, Modifier.weight(1f)) { explain = "Reserved" }
+                    NumberChip("Available", Money.short(b.left), MaterialTheme.colorScheme.onSurface, Modifier.weight(1f)) { explain = "Available" }
+                }
+            }
+            explain?.let { k ->
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = { explain = null },
+                    title = { Text(if (k == "Free") "Free this month" else k) },
+                    text = { Text(when (k) {
+                        "Free" -> "Available minus reserved. Spend it freely without touching your commitments or plans."
+                        "Actual balance" -> "All the money you really have now in your wallets and accounts."
+                        "Available" -> "What is left until the end of the month after the commitments you have not paid yet."
+                        else -> "Money kept apart for something coming (a trip, a gift, a month of orders). It comes off the free money until you really spend it."
+                    }) },
+                    confirmButton = { TextButton(onClick = { explain = null }) { Text("OK") } },
+                    dismissButton = { TextButton(onClick = { explain = null; nav.open(Route.Explain(if (k == "Actual balance") 1 else 0)) }) { Text("Tap to see how it was calculated") } },
+                )
             }
 
-            if (b.budget > 0) FreeMoneyBlock(s, repo, cur)
+            if (b.budget > 0) FreeMoneyBlock(s, repo, cur, compact = true)
 
             if (prefs.gentleAlerts) {
                 s.paceAlert?.let { a -> PaceCard(a, onClose = { scope.launch { repo.closeAlert("pace") } }, onDetails = { nav.open(Route.Layers) }) }
@@ -218,6 +252,18 @@ fun HomeScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
             }
             Gap(24)
         }
+    }
+}
+
+@Composable
+private fun NumberChip(label: String, value: String, color: Color, modifier: Modifier, onClick: () -> Unit) {
+    Column(
+        modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+        Text(value, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = color, maxLines = 1, style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"))
     }
 }
 

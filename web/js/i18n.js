@@ -3,6 +3,20 @@
 import { DICT, MONTHS, DAYS, RULES } from './ar-dict.js';
 
 const EXTRA = {
+  // 1.37 redesign
+  "Free this month": "الحر هذا الشهر",
+  "Spend it without touching bills or reserved money": "تصرفه من غير ما تلمس الالتزامات ولا المحجوز",
+  "Actual balance": "الرصيد الفعلي",
+  "Accounts & wallets": "المحافظ والحسابات",
+  "Categories & tags": "الفئات والوسوم",
+  "Goals & saving": "الأهداف والادخار",
+  "Reports & insights": "التقارير والرؤى",
+  "Look & settings": "المظهر والإعدادات",
+  "Search every screen and setting": "دوّر في كل الشاشات والإعدادات",
+  "Available minus reserved. Spend it freely without touching your commitments or plans.": "المتاح ناقص المحجوز. تصرفه براحتك من غير ما تلمس التزاماتك أو خططك.",
+  "All the money you really have now in your wallets and accounts.": "كل فلوسك الموجودة فعلاً دلوقتي في المحافظ والحسابات.",
+  "What is left until the end of the month after the commitments you have not paid yet.": "اللي فاضل لآخر الشهر بعد الالتزامات اللي لسه ما اتدفعتش.",
+  "Money kept apart for something coming (a trip, a gift, a month of orders). It comes off the free money until you really spend it.": "فلوس محجوزة لحاجة جاية (سفر، هدية، طلبات الشهر). بتتخصم من الحر لحد ما تصرفها فعلاً.",
   "Already use Pocketta? Bring your data back from your Google account.": "عندك Pocketta قبل كده؟ رجّع بياناتك من حساب جوجل.",
   // 1.35: spending path, matching a balance, suggestions (same words as ArabicWords135.kt)
   "Spending path": "مسار الصرف",
