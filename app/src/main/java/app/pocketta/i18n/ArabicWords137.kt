@@ -85,6 +85,10 @@ object ArabicWords137 {
         "Save and add another" to "احفظ وأضف تاني",
         "Optional details" to "تفاصيل اختيارية",
         "Need or want, tags, one-off, how and where" to "ضروري ولا رفاهية، وسوم، استثنائي، دفعت إزاي وفين",
+        "What did you buy?" to "اشتريت إيه؟",
+        "What is it?" to "إيه ده؟",
+        "koshary" to "كشري",
+        "salary" to "مرتب",
         "Next bill" to "الالتزام الجاي",
     )
 }

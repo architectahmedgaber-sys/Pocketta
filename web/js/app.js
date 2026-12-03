@@ -1509,7 +1509,7 @@ function add(c) {
   const otherDay = st.showDate || (st.date !== today && st.date !== today - 1);
   const recent = !editing && st.type === 'EXPENSE' ? R.recentItems() : [];
   const favs = !editing && st.type === 'EXPENSE' ? R.suggestions() : [];
-  const writing = !editing && st.type !== 'PIGGY' && st.type !== 'TRANSFER' && st.step === 'write';
+  const writing = false; // one step: name and amount together
   const simple = !editing && st.type !== 'PIGGY' && st.type !== 'TRANSFER';
   const hid = (on) => (on ? ' hidden' : '');
   const showPad = true; // the phone's own keyboard, always: no custom keypad
@@ -1520,12 +1520,10 @@ function add(c) {
     ${favs.length ? `<div class="small">Your usual: tap to add, hold to remove</div><div class="chips favs">${favs.map((g, i) => `<button type="button" class="chip" data-act="fav-add" data-i="${i}">${esc(g.note)} ${C.fmt(g.amount)}</button>`).join('')}</div>` : ''}
     <div class="small" id="intent"></div>
     ${chips('type', types, st.type, 'seg')}
-    <div${hid(writing)}><div class="amount" id="amt"></div><div class="small" id="qnote"></div></div>
-    ${writing ? `<div class="small">${esc(tr('Examples: taxi 80 · coffee 100 · rent 4000 on the 1st'))}</div>` : ''}
-    ${showPad ? `<label class="field"><span>Amount</span>
-      <div class="input-wrap"><input id="quick" name="quick" value="${esc(st.input)}" placeholder="0" autocomplete="off" enterkeyhint="next" inputmode="decimal"></div></label>`.replace('<label class="field">', `<label class="field"${hid(writing)}>`)
-      : ''}
-    ${piggy ? '' : field('note', editing ? (income ? 'What is it?' : 'What did you buy?') : 'Type it', st.noteField, { ph: editing ? '' : 'koshary 60 · salary 9000 · lent Sam 500' })}
+    <div hidden><div class="amount" id="amt"></div><div class="small" id="qnote"></div></div>
+    ${piggy ? '' : field('note', income ? 'What is it?' : 'What did you buy?', st.noteField, { ph: income ? 'salary' : 'koshary' })}
+    <label class="field"><span>Amount</span>
+      <div class="input-wrap"><input id="quick" name="quick" value="${esc(st.input)}" placeholder="0" autocomplete="off" enterkeyhint="done" inputmode="decimal"></div></label>
     ${recent.length ? `<div class="small">Bought before: tap one</div><div class="chips recent">${recent.map((r, i) => `<button type="button" class="chip" data-act="recent-pick" data-i="${i}">${esc(r.note)} · ${C.fmt(r.amount)}</button>`).join('')}</div>` : ''}
     <div id="cats"${hid(writing)}></div>
     <div id="borrow"></div>
@@ -1569,7 +1567,7 @@ function initAdd(c, t) {
   }
   if (c.amount) st.input = String(c.amount);
   if (c.wallet) st.walletId = c.wallet;
-  st.step = (c.amount || c.wallet || c.date != null || st.type === 'PIGGY') ? 'review' : 'write';
+  st.step = 'review';
   return st;
 }
 
@@ -1589,7 +1587,7 @@ function addRefresh() {
   if (hint) {
     const loan = !c.id && !st.typeHand && si && (si.kind === 'BORROWED' || si.kind === 'LENT');
     hint.textContent = !st.noteField.trim() || c.id ? '' : loan ? (si.kind === 'BORROWED' ? 'A loan: you borrowed. You will see the repayment schedule before anything is saved.' : 'A loan: you lent. You will see the repayment schedule before anything is saved.')
-      : si && !si.confident && q.amount == null ? 'Add an amount, for example: coffee 30' : si && !si.confident ? 'Not sure what this is: pick the type and category below.' : '';
+      : '';
   }
   const itemName = (si && q0.amount == null ? si.note : st.noteField.trim()) || q0.note;
   if (!st.byHand && itemName && st.type !== 'TRANSFER' && st.type !== 'PIGGY') {
@@ -3116,10 +3114,10 @@ function afterRender(c) {
     addRefresh();
     const q = $('#quick');
     const nf = $('[name="note"]');
-    if (!c.id && !c.focused) { c.focused = true; setTimeout(() => q.focus(), 60); }
+    if (!c.id && !c.focused) { c.focused = true; setTimeout(() => (nf || q).focus(), 60); }
     q.addEventListener('input', () => { c.st.input = q.value; addRefresh(); });
-    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (nf) nf.focus(); else saveTxn(); } });
-    nf?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (c.st.step === 'write') actions['add-review'](); else saveTxn(); } });
+    q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveTxn(); } });
+    nf?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); q.focus(); } });
     holdToRemove();
     $('[name="date"]')?.addEventListener('change', (e) => { const d = C.fromIso(e.target.value); if (d != null) { c.st.date = d; } });
     $('[name="note"]')?.addEventListener('input', (e) => { c.st.noteField = e.target.value; addRefresh(); });
