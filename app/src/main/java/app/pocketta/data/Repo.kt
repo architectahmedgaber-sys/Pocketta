@@ -48,6 +48,23 @@ import app.pocketta.core.WealthLog
 import app.pocketta.core.WealthPoint
 import app.pocketta.core.Recurrence
 import app.pocketta.core.Streak
+import app.pocketta.core.AlertGate
+import app.pocketta.core.Alerts
+import app.pocketta.core.Leak
+import app.pocketta.core.LeakGroup
+import app.pocketta.core.Leaks
+import app.pocketta.core.Pace
+import app.pocketta.core.PaceAlert
+import app.pocketta.core.Power
+import app.pocketta.core.PriceSnap
+import app.pocketta.core.Reserve
+import app.pocketta.core.Reserves
+import app.pocketta.core.SpendRow
+import app.pocketta.core.Tier
+import app.pocketta.core.TierItem
+import app.pocketta.core.TierSummary
+import app.pocketta.core.Tiers
+import app.pocketta.core.Weekdays
 import app.pocketta.core.StreakResult
 import app.pocketta.widget.Widgets
 import kotlinx.coroutines.CoroutineScope
@@ -90,7 +107,28 @@ data class HomeState(
     val income: Double,
     val salaryExpected: Double,
     val streak: StreakResult? = null,
+    /** 1.34: money kept apart by hand, what is free after it, and the plan lines behind it. */
+    val reserved: Double = 0.0,
+    val free: Double = 0.0,
+    val reserves: List<ReserveView> = emptyList(),
+    /** A normal day's spending (median based, without the exceptional ones) and when it runs the money out (days from today, null = it lasts). */
+    val usualDay: Double = 0.0,
+    val runOutDays: Int? = null,
+    val predictionReady: Boolean = false,
+    val paceAlert: app.pocketta.core.PaceAlert? = null,
+    val leak: app.pocketta.core.Leak? = null,
 )
+
+/** A reserve with what was already really spent from it. */
+data class ReserveView(val reserve: app.pocketta.core.Reserve, val matched: Double, val remaining: Double, val categoryName: String?)
+
+/** One line of the spending layers: a category (or a kind of fixed payment) and what was spent in it. [catId] is null for fixed payments. */
+data class LayerItem(val catId: Long?, val name: String, val amount: Double, val tier: app.pocketta.core.Tier)
+
+data class Layers(val total: Double, val tiers: List<app.pocketta.core.TierSummary>, val items: List<LayerItem>)
+
+/** This month so far against last month's same days, in money, dollars and gold. [change] is null when last month has no spending to compare with. */
+data class PowerView(val change: app.pocketta.core.Power.Change?, val spentNow: Double, val spentBefore: Double, val days: Int)
 
 /** One top-level category: spent so far this cycle and the usual per month (average of the last 3 cycles that had spending, 0 if none). */
 data class CatStat(val name: String, val spentSoFar: Double, val usual: Double) {
@@ -690,7 +728,8 @@ class Repo private constructor(private val app: Context) {
         val spending = txns.filter { it.type == TxType.EXPENSE && !it.spread && it.epochDay <= t0 }
         val spentBefore = spending.filter { it.epochDay < t0 }.sumOf { it.base }
         val spentToday = spending.filter { it.epochDay == t0 }.sumOf { it.base }
-        val everyday = spending.filter { it.source == Source.NONE }.sumOf { it.base }
+        // An exceptional one-off still comes off the balance, but it is not part of the usual everyday pace.
+        val everyday = spending.filter { it.source == Source.NONE && !it.exceptional }.sumOf { it.base }
         // Bills, installments, circle shares and loan payments cover the whole month: they leave the budget but are no day's own spending.
         fun fixed(t: Txn) = t.source == Source.BILL || t.source == Source.INSTALLMENT || t.source == Source.CIRCLE || t.source == Source.LOAN
         val fixedToday = spending.filter { it.epochDay == t0 && fixed(it) }.sumOf { it.base }
@@ -701,7 +740,7 @@ class Repo private constructor(private val app: Context) {
         val setAside = dao.bills().filter { Recurrence.isSpread(Frequency.parse(it.frequency), it.everyN) }
             .sumOf { Recurrence.monthlyShare(it.amount * p.rateOf(it.currency), Frequency.parse(it.frequency), it.everyN) } + p.savingsPerMonth + p.goals.sumOf { it.monthly }
         val groceries = if (p.household > 0) categoryNamed("Groceries", TxType.EXPENSE) else null
-        val householdSpent = if (groceries != null) spending.filter { it.source == Source.NONE && it.categoryId == groceries }.sumOf { it.base } else 0.0
+        val householdSpent = if (groceries != null) spending.filter { it.source == Source.NONE && !it.exceptional && it.categoryId == groceries }.sumOf { it.base } else 0.0
         val result = Budget.compute(
             BudgetInput(
                 cycle = cycle, today = today, incomeReceived = income, salaryExpected = salaryExpected, setAside = setAside,
@@ -714,11 +753,180 @@ class Repo private constructor(private val app: Context) {
         val streak = streakNow(p, today, result, cycle)
         val perDay = spending.filter { !fixed(it) }.groupBy { it.epochDay }.mapValues { e -> e.value.sumOf { it.base } }
         val days = cycle.days().filter { !it.isAfter(today) }.map { it to (perDay[it.toEpochDay()] ?: 0.0) }
+
+        // 1.34: reserved money, free money, the "money runs out" guess and the gentle alerts.
+        val cats = dao.categories().associateBy { it.id }
+        val reserves = reserveViews(p, cycle, today, cats)
+        val counted = reserves.filter { Reserves.counts(it.reserve, cycle.nextStart.toEpochDay()) }
+        val reserved = counted.sumOf { it.remaining }
+        val usualPerDay = cycle.days().filter { !it.isAfter(today) }.map { d ->
+            spending.filter { it.epochDay == d.toEpochDay() && it.source == Source.NONE && !it.exceptional }.sumOf { it.base }
+        }
+        val rate = Pace.rate(usualPerDay)
+        val dayIndex = cycle.dayIndex(today)
+        val onceReserved = counted.filter { !it.reserve.gradual }.sumOf { it.remaining }
+        val runOut = Pace.runOutIn(result.left - onceReserved, rate, result.daysLeft, dayIndex)
+        var paceShown: PaceAlert? = null
+        var leakShown: Leak? = null
+        if (p.gentleAlerts) {
+            val cs = cycle.start.toEpochDay()
+            val pa = Alerts.pace(dayIndex, cycle.lengthDays, result.flexSpent, result.flexTotal)
+            val (ps, paceShow) = AlertGate.check(p.paceAlert, cs, t0, pa != null)
+            if (ps != p.paceAlert) dao.put(SettingRow("paceAlert", ps))
+            if (paceShow) paceShown = pa
+            val lk = leakNow(p, cycle, spending, cats, result.budget)
+            val (ls, leakShow) = AlertGate.check(p.leakAlert, cs, t0, lk != null)
+            if (ls != p.leakAlert) dao.put(SettingRow("leakAlert", ls))
+            if (leakShow) leakShown = lk
+        }
         return HomeState(
             prefs = p, cycle = cycle, today = today, budget = result, days = days,
             dayReference = if (cycle.lengthDays > 0) result.budget / cycle.lengthDays else 0.0,
             upcoming = all.filter { it.due.isBefore(today.plusDays(35)) }, setAside = setAside, income = income, salaryExpected = salaryExpected, streak = streak,
+            reserved = reserved, free = Reserves.free(result.left, reserved), reserves = reserves,
+            usualDay = rate, runOutDays = runOut, predictionReady = dayIndex >= Pace.MIN_DAYS && rate > 0,
+            paceAlert = paceShown, leak = leakShown,
         )
+    }
+
+    private fun topAndLeaf(id: Long?, cats: Map<Long, Category>): Set<Long> {
+        if (id == null) return emptySet()
+        return setOfNotNull(id, cats[id]?.parentId)
+    }
+
+    /** Every reserve with what was really spent from it (spending in its category, not counting bills and instalments). */
+    private suspend fun reserveViews(p: Prefs, cycle: Cycle, today: LocalDate, cats: Map<Long, Category>): List<ReserveView> {
+        if (p.reserves.isEmpty()) return emptyList()
+        val from = p.reserves.minOf { it.createdDay }.coerceAtMost(cycle.start.toEpochDay())
+        val rows = dao.txns(from, today.toEpochDay() + 1)
+            .filter { it.type == TxType.EXPENSE && !it.spread && it.source == Source.NONE }
+            .map { SpendRow(it.epochDay, topAndLeaf(it.categoryId, cats), it.base) }
+        return p.reserves.map { r ->
+            val m = Reserves.matched(r, rows, cycle.start.toEpochDay(), today.toEpochDay())
+            ReserveView(r, m, Reserves.remaining(r, m), r.categoryId?.let { cats[it]?.name })
+        }
+    }
+
+    /** The layer of a category: your own choice for it or its parent, else the default by name. */
+    private fun tierOf(id: Long?, cats: Map<Long, Category>, p: Prefs): Tier {
+        val c = id?.let { cats[it] } ?: return Tier.OPTIONAL
+        val parent = c.parentId?.let { cats[it] }
+        return p.tiers[c.id] ?: parent?.let { p.tiers[it.id] } ?: Tiers.defaultFor(c.name, parent?.name)
+    }
+
+    /** Big monthly items to compare the small spending with: bills (monthly share), instalments and circle shares still running. */
+    private suspend fun monthlyCommitments(p: Prefs): List<Pair<String, Double>> {
+        val out = ArrayList<Pair<String, Double>>()
+        for (b in dao.bills()) out += b.name to Recurrence.monthlyShare(b.amount * p.rateOf(b.currency), Frequency.parse(b.frequency), b.everyN)
+        for (i in dao.installments()) if (i.paid < i.total) out += i.name to i.amount
+        for (c in dao.circles()) if (c.paid < c.months) out += c.name to c.share
+        return out.filter { it.second > 0 }
+    }
+
+    private suspend fun leakNow(p: Prefs, cycle: Cycle, spending: List<Txn>, cats: Map<Long, Category>, budget: Double): Leak? {
+        val small = Leaks.smallLimit(budget)
+        val groups = spending.filter { it.source == Source.NONE && it.base <= small && tierOf(it.categoryId, cats, p) == Tier.OPTIONAL }
+            .groupBy { it.categoryId }
+            .map { (id, l) -> LeakGroup(id?.let { cats[it]?.name } ?: "Other", l.size, l.sumOf { it.base }) }
+        return Leaks.detect(groups, monthlyCommitments(p))
+    }
+
+    // ----- Reserved money -----
+
+    suspend fun saveReserve(r: Reserve) {
+        val list = prefs().reserves
+        val next = if (r.id == 0L) list + r.copy(id = Reserves.nextId(list)) else list.map { if (it.id == r.id) r else it }
+        dao.put(SettingRow("reserves", Reserves.format(next)))
+        changed()
+    }
+
+    suspend fun deleteReserve(id: Long) {
+        dao.put(SettingRow("reserves", Reserves.format(prefs().reserves.filter { it.id != id })))
+        changed()
+    }
+
+    suspend fun reserveDone(id: Long) {
+        dao.put(SettingRow("reserves", Reserves.format(prefs().reserves.map { if (it.id == id) it.copy(done = true) else it })))
+        changed()
+    }
+
+    /** What the home screen would show if [r] were added: used by the add screen's preview. */
+    suspend fun reserveCategories(): List<Category> = dao.categories().filter { !it.archived && it.kind == TxType.EXPENSE && it.parentId == null }
+
+    // ----- Gentle alerts -----
+
+    suspend fun closeAlert(kind: String, today: LocalDate = LocalDate.now()) {
+        val p = prefs()
+        val cs = CycleMath.cycleFor(today, p.cycleStart).start.toEpochDay()
+        val key = if (kind == "pace") "paceAlert" else "leakAlert"
+        val old = if (kind == "pace") p.paceAlert else p.leakAlert
+        dao.put(SettingRow(key, AlertGate.close(old, cs, today.toEpochDay())))
+        changed()
+    }
+
+    // ----- Spending layers -----
+
+    suspend fun setTier(categoryId: Long, tier: Tier) {
+        val m = prefs().tiers.toMutableMap()
+        m[categoryId] = tier
+        dao.put(SettingRow("tiers", Tiers.format(m)))
+        changed()
+    }
+
+    /** This month's spending split into fixed, essential and optional. Piggy bank moves and salary are not spending. */
+    suspend fun layers(offset: Int = 0, today: LocalDate = LocalDate.now()): Layers {
+        val p = prefs()
+        val cats = dao.categories().associateBy { it.id }
+        val cycle = CycleMath.cycleFor(today, p.cycleStart).let { c -> var x = c; repeat(offset) { x = CycleMath.cycleFor(x.start.minusDays(1), p.cycleStart) }; x }
+        val spend = dao.txns(cycle.start.toEpochDay(), cycle.nextStart.toEpochDay())
+            .filter { it.type == TxType.EXPENSE && !it.spread && it.source != Source.PIGGY && it.source != Source.SALARY }
+        val items = ArrayList<LayerItem>()
+        val fixedNames = mapOf(Source.BILL to "Bills", Source.INSTALLMENT to "Installments", Source.CIRCLE to "Gam'eya", Source.LOAN to "Loan payments")
+        for ((src, name) in fixedNames) {
+            val sum = spend.filter { it.source == src }.sumOf { it.base }
+            if (sum > 0) items += LayerItem(null, name, sum, Tier.FIXED)
+        }
+        spend.filter { it.source == Source.NONE }.groupBy { it.categoryId }.forEach { (id, l) ->
+            items += LayerItem(id, id?.let { cats[it]?.name } ?: "Other", l.sumOf { it.base }, tierOf(id, cats, p))
+        }
+        val tiers = Tier.values().map { t ->
+            val mine = items.filter { it.tier == t }.sortedByDescending { it.amount }
+            TierSummary(t, mine.sumOf { it.amount }, mine.map { TierItem(it.name, it.amount) })
+        }
+        return Layers(items.sumOf { it.amount }, tiers, items.sortedByDescending { it.amount })
+    }
+
+    // ----- Which days of the week -----
+
+    suspend fun weekdays(today: LocalDate = LocalDate.now()): Weekdays.Result? {
+        val perDay = HashMap<Long, Double>()
+        for (t in dao.allTxns()) if (t.type == TxType.EXPENSE && !t.spread && t.source == Source.NONE && !t.exceptional) perDay[t.epochDay] = (perDay[t.epochDay] ?: 0.0) + t.base
+        return Weekdays.distribution(perDay, today.toEpochDay())
+    }
+
+    // ----- Buying power -----
+
+    /** Everyday spending so far this month against the same days last month; prices come from the daily saved dollar and gold prices. */
+    suspend fun power(today: LocalDate = LocalDate.now()): PowerView {
+        val p = prefs()
+        val cycle = CycleMath.cycleFor(today, p.cycleStart)
+        val prev = CycleMath.cycleFor(cycle.start.minusDays(1), p.cycleStart)
+        val days = cycle.dayIndex(today).coerceAtLeast(1)
+        fun everyday(from: Long, to: Long) = dao.txns(from, to).filter { it.type == TxType.EXPENSE && !it.spread && it.source == Source.NONE }.sumOf { it.base }
+        val now = everyday(cycle.start.toEpochDay(), today.toEpochDay() + 1)
+        val before = everyday(prev.start.toEpochDay(), prev.start.toEpochDay() + days)
+        val usd = (if (p.autoRates) p.onlineRates["USD"] else null) ?: p.rates["USD"] ?: 0.0
+        val nowSnap = PriceSnap(today.toEpochDay(), usd, p.gold["21"] ?: 0.0)
+        val beforeSnap = Power.priceIn(p.priceLog, prev.start.toEpochDay(), prev.nextStart.toEpochDay() - 1)
+        return PowerView(Power.change(now, before, nowSnap, beforeSnap), now, before, days)
+    }
+
+    // ----- Decision simulator -----
+
+    /** What the plan leaves in each of the next months (month number, money left), for the simulator. */
+    suspend fun planAhead(today: LocalDate = LocalDate.now()): List<Pair<Int, Double>> {
+        val nowYm = Ym.of(today)
+        return monthPlan(0, 36, today).filter { it.ym > nowYm }.map { it.ym to it.remaining }
     }
 
     private suspend fun streakNow(p: Prefs, today: LocalDate, b: BudgetResult, cycle: Cycle): StreakResult? {
@@ -768,7 +976,7 @@ class Repo private constructor(private val app: Context) {
             CatStat(name, now[name] ?: 0.0, if (withData.isEmpty()) 0.0 else withData.sumOf { it[name] ?: 0.0 } / withData.size)
         }.sortedByDescending { maxOf(it.usual, it.spentSoFar) }
         val everyday = dao.txns(h.cycle.start.toEpochDay(), today.toEpochDay() + 1)
-            .filter { it.type == TxType.EXPENSE && !it.spread && it.source == Source.NONE }.sumOf { it.base }
+            .filter { it.type == TxType.EXPENSE && !it.spread && it.source == Source.NONE && !it.exceptional }.sumOf { it.base }
         val postponable = h.upcoming.filter { it.kind == "BILL" && !it.incoming && !it.spread && it.due.isAfter(today) && it.due.isBefore(h.cycle.nextStart) }
             .map { Planning.Postponable(it.title, it.amount, it.due) }
         return PlanData(h, stats, everyday, h.cycle.dayIndex(today), postponable)

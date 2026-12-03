@@ -9,13 +9,13 @@ import org.json.JSONObject
  * It never holds the assistant key or anything that belongs to one device only (lock, update checks, backup file choice).
  */
 object PortableBackup {
-    private val BOOLS = listOf("onboarded", "budgetAlert", "autoRates", "monthEndReminder", "limitAlert")
+    private val BOOLS = listOf("onboarded", "budgetAlert", "autoRates", "monthEndReminder", "limitAlert", "gentleAlerts")
     private val INTS = listOf("cycleStart", "salaryDay")
     private val LONGS = listOf("salaryWallet", "lastCategory", "lastWallet", "ratesFetchedAt")
     private val DOUBLES = listOf("salary", "savingsPerMonth", "goalAmount", "goalSaved", "piggyTarget", "livingBase", "household")
     private val STRINGS = listOf("baseCurrency", "country", "theme", "lang", "goalName", "ratesUpdated")
     private val MAPS = listOf("rates", "onlineRates", "prevOnlineRates", "gold", "prevGold")
-    private val SPECIAL = listOf("autoCurrencies", "goals", "piggy", "goldBuys", "wealthHistory", "salarySteps", "livingOverrides")
+    private val SPECIAL = listOf("autoCurrencies", "goals", "piggy", "goldBuys", "wealthHistory", "salarySteps", "livingOverrides", "reserves", "tiers")
 
     /** Setting keys a portable file carries. Other keys on the phone are left alone when restoring. */
     val KEYS: Set<String> = (BOOLS + INTS + LONGS + DOUBLES + STRINGS + MAPS + SPECIAL).toSet()
@@ -52,14 +52,19 @@ object PortableBackup {
         } })
         s.put("monthEndReminder", p.monthEndReminder)
         s.put("wealthHistory", JSONArray().also { a -> p.wealthHistory.forEach { a.put(JSONArray().put(it.epochDay).put(it.total)) } })
-        s.put("piggyTarget", p.piggyTarget); s.put("limitAlert", p.limitAlert)
+        s.put("piggyTarget", p.piggyTarget); s.put("limitAlert", p.limitAlert); s.put("gentleAlerts", p.gentleAlerts)
+        s.put("reserves", JSONArray().also { a -> p.reserves.forEach { r ->
+            a.put(JSONObject().put("id", r.id).put("name", r.name).put("amount", r.amount).put("categoryId", r.categoryId ?: JSONObject.NULL).put("dueDay", r.dueDay ?: JSONObject.NULL)
+                .put("gradual", r.gradual).put("createdDay", r.createdDay).put("done", r.done))
+        } })
+        s.put("tiers", JSONObject().also { m -> p.tiers.forEach { (k, v) -> m.put(k.toString(), v.name) } })
         s.put("salarySteps", JSONObject().also { m -> p.salarySteps.forEach { (k, v) -> m.put(k.toString(), v) } })
         s.put("livingBase", p.livingBase); s.put("household", p.household)
         s.put("livingOverrides", JSONObject().also { m -> p.livingOverrides.forEach { (k, v) -> m.put(k.toString(), v) } })
         o.put("settings", s)
         o.put("wallets", arr(d.wallets) { JSONObject().put("id", it.id).put("name", it.name).put("type", it.type).put("currency", it.currency).put("opening", it.opening).put("sort", it.sort).put("archived", it.archived) })
         o.put("categories", arr(d.categories) { JSONObject().put("id", it.id).put("name", it.name).put("parentId", it.parentId ?: JSONObject.NULL).put("kind", it.kind).put("monthlyLimit", it.monthlyLimit).put("sort", it.sort).put("archived", it.archived).put("emoji", it.emoji) })
-        o.put("txns", arr(d.txns) { JSONObject().put("id", it.id).put("type", it.type).put("amount", it.amount).put("currency", it.currency).put("rate", it.rate).put("walletId", it.walletId).put("toWalletId", it.toWalletId ?: JSONObject.NULL).put("categoryId", it.categoryId ?: JSONObject.NULL).put("note", it.note).put("epochDay", it.epochDay).put("createdAt", it.createdAt).put("source", it.source).put("sourceId", it.sourceId).put("spread", it.spread).put("tags", JSONArray(it.tagList)).put("need", it.need).put("how", it.how).put("where", it.place) })
+        o.put("txns", arr(d.txns) { JSONObject().put("id", it.id).put("type", it.type).put("amount", it.amount).put("currency", it.currency).put("rate", it.rate).put("walletId", it.walletId).put("toWalletId", it.toWalletId ?: JSONObject.NULL).put("categoryId", it.categoryId ?: JSONObject.NULL).put("note", it.note).put("epochDay", it.epochDay).put("createdAt", it.createdAt).put("source", it.source).put("sourceId", it.sourceId).put("spread", it.spread).put("tags", JSONArray(it.tagList)).put("need", it.need).put("how", it.how).put("where", it.place).put("exceptional", it.exceptional) })
         o.put("bills", arr(d.bills) { JSONObject().put("id", it.id).put("name", it.name).put("amount", it.amount).put("currency", it.currency).put("frequency", it.frequency).put("everyN", it.everyN).put("anchorDay", it.anchorDay).put("nextDue", it.nextDue).put("categoryId", it.categoryId ?: JSONObject.NULL).put("walletId", it.walletId ?: JSONObject.NULL).put("remindDays", it.remindDays).put("variable", it.variable).put("kind", it.kind).put("active", it.active).put("autoPost", it.autoPost) })
         o.put("installments", arr(d.installments) { JSONObject().put("id", it.id).put("name", it.name).put("type", it.type).put("provider", it.provider).put("amount", it.amount).put("total", it.total).put("paid", it.paid).put("firstDue", it.firstDue).put("walletId", it.walletId ?: JSONObject.NULL).put("remindDays", it.remindDays) })
         o.put("circles", arr(d.circles) { JSONObject().put("id", it.id).put("name", it.name).put("share", it.share).put("months", it.months).put("myTurn", it.myTurn).put("paid", it.paid).put("firstDue", it.firstDue).put("payoutReceived", it.payoutReceived).put("walletId", it.walletId ?: JSONObject.NULL).put("remindDays", it.remindDays) })
@@ -74,7 +79,7 @@ object PortableBackup {
         if (o.optString("app") != "pocketta" || !o.has("txns")) return null
         val wallets = list(o, "wallets") { Wallet(it.getLong("id"), it.getString("name"), it.optString("type", "CASH"), it.optString("currency", "EGP"), it.optDouble("opening", 0.0), it.optInt("sort", 0), it.optBoolean("archived", false)) }
         if (wallets.isEmpty()) return null
-        val txns = list(o, "txns") { Txn(it.getLong("id"), it.getString("type"), it.getDouble("amount"), it.optString("currency", "EGP"), it.optDouble("rate", 1.0).let { r -> if (r > 0) r else 1.0 }, it.getLong("walletId"), lng(it, "toWalletId"), lng(it, "categoryId"), it.optString("note", ""), it.getLong("epochDay"), it.optLong("createdAt", 0L), it.optString("source", ""), it.optLong("sourceId", 0L), it.optBoolean("spread", false), Tags.join(it.optJSONArray("tags")?.let { a -> (0 until a.length()).map { i -> a.optString(i) } } ?: emptyList()), it.optString("need", ""), it.optString("how", ""), it.optString("where", "")) }
+        val txns = list(o, "txns") { Txn(it.getLong("id"), it.getString("type"), it.getDouble("amount"), it.optString("currency", "EGP"), it.optDouble("rate", 1.0).let { r -> if (r > 0) r else 1.0 }, it.getLong("walletId"), lng(it, "toWalletId"), lng(it, "categoryId"), it.optString("note", ""), it.getLong("epochDay"), it.optLong("createdAt", 0L), it.optString("source", ""), it.optLong("sourceId", 0L), it.optBoolean("spread", false), Tags.join(it.optJSONArray("tags")?.let { a -> (0 until a.length()).map { i -> a.optString(i) } } ?: emptyList()), it.optString("need", ""), it.optString("how", ""), it.optString("where", ""), it.optBoolean("exceptional", false)) }
         // Older files have no schedule: a loan was "recorded" when its first money record is there.
         val loans = list(o, "loans") {
             val id = it.getLong("id")
@@ -124,6 +129,21 @@ object PortableBackup {
             put("goldBuys", app.pocketta.core.Gold.format((0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { g ->
                 app.pocketta.core.GoldBuy(g.optString("karat"), g.optDouble("grams", 0.0), g.optDouble("price", 0.0), g.optLong("day", 0L))
             }))
+        }
+        s.optJSONArray("reserves")?.let { a ->
+            put("reserves", app.pocketta.core.Reserves.format((0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { r ->
+                app.pocketta.core.Reserve(
+                    r.optLong("id"), r.optString("name"), r.optDouble("amount", 0.0), if (r.isNull("categoryId")) null else r.optLong("categoryId"),
+                    if (r.isNull("dueDay")) null else r.optLong("dueDay"), r.optBoolean("gradual", false), r.optLong("createdDay", 0L), r.optBoolean("done", false),
+                )
+            }))
+        }
+        s.optJSONObject("tiers")?.let { m ->
+            put("tiers", app.pocketta.core.Tiers.format(m.keys().asSequence().mapNotNull { id ->
+                val t = runCatching { app.pocketta.core.Tier.valueOf(m.optString(id)) }.getOrNull()
+                val k = id.toLongOrNull()
+                if (k != null && t != null) k to t else null
+            }.toMap()))
         }
         s.optJSONArray("wealthHistory")?.let { a ->
             put("wealthHistory", app.pocketta.core.WealthLog.format((0 until a.length()).mapNotNull { a.optJSONArray(it) }.map { app.pocketta.core.WealthPoint(it.optLong(0), it.optDouble(1)) }))

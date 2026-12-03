@@ -119,6 +119,7 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
     var need by remember { mutableStateOf("") }
     var how by remember { mutableStateOf("") }
     var place by remember { mutableStateOf("") }
+    var exceptional by remember { mutableStateOf(false) }
     var recent by remember { mutableStateOf<List<Repo.RecentItem>>(emptyList()) }
     LaunchedEffect(Unit) { recent = repo.recentItems() }
     // Favourites: the things you add most often lately, one tap each.
@@ -140,7 +141,7 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
             input = numText(t.amount)
             noteField = t.note
             tagsText = t.tagList.joinToString(", ")
-            need = t.need; how = t.how; place = t.place
+            need = t.need; how = t.how; place = t.place; exceptional = t.exceptional
             categoryId = t.categoryId
             parentId = categories.firstOrNull { it.id == t.categoryId }?.let { it.parentId ?: it.id }
             pickedByHand = true
@@ -252,6 +253,7 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                         need = if (prefs.addNeed && type == TxType.EXPENSE) need else base.need,
                         how = if (prefs.addHow) how else base.how,
                         place = if (prefs.addWhere) place.trim() else base.place,
+                        exceptional = type == TxType.EXPENSE && exceptional,
                     )
                 )
                 if (type == TxType.EXPENSE && editing == null) checkOverBudget(context, repo, prefs)
@@ -456,6 +458,15 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                 }
                 if (prefs.addWhere) {
                     TextInput(if (type == TxType.INCOME) "Came from" else "Where", place, { place = it })
+                }
+                if (type == TxType.EXPENSE) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Exceptional (one-off)")
+                            Text("A big one-off, like a trip or a repair. It still comes off your balance, but it is left out of your usual pace and the \"money runs out\" guess.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        androidx.compose.material3.Switch(checked = exceptional, onCheckedChange = { exceptional = it })
+                    }
                 }
                 Label("Tags (optional)")
                 OutlinedTextField(

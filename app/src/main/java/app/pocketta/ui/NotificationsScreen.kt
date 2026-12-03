@@ -96,6 +96,7 @@ fun NotificationsScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                     }
                 }
                 SwitchRow("Category over its limit", "Once a month per category, only after you pass the limit you set", prefs.limitAlert) { v -> scope.launch { repo.set("limitAlert", v) } }
+                SwitchRow("Gentle alerts on Today", "A calm note about your spending pace, and small spending that adds up. Each shows once a month and can be closed", prefs.gentleAlerts) { v -> scope.launch { repo.set("gentleAlerts", v) } }
                 SwitchRow("Prices are rising", "When a category runs 20% above your usual", prefs.notifyRise) { v -> scope.launch { repo.set("notifyRise", v) } }
                 SwitchRow("New version of Pocketta", "Checked every few hours, once per version", prefs.notifyUpdate) { v -> scope.launch { repo.set("notifyUpdate", v) } }
                 SwitchRow("No recent backup", "Once a week while you have no recent backup", prefs.backupReminder) { v -> scope.launch { repo.set("backupReminder", v) } }

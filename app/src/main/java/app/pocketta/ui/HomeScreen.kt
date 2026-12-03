@@ -78,12 +78,11 @@ fun HomeScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
     val animationsOn = remember {
         runCatching { android.provider.Settings.Global.getFloat(ctx.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }.getOrDefault(true)
     }
-    val spentToday = s.days.lastOrNull { it.first == s.today }?.second ?: 0.0
-    val over = b.leftToday < 0
-    val target = spentToday.toFloat()
+    // The big number is the balance up to the end of the month. Spending is not split into days.
+    val target = b.left.toFloat()
     val shownAmount = remember { Animatable(if (animationsOn) 0f else target) }
     LaunchedEffect(target) { if (animationsOn) shownAmount.animateTo(target, tween(600)) else shownAmount.snapTo(target) }
-    val usedToday = if (b.dailyAllowance > 0) (spentToday / b.dailyAllowance).toFloat().coerceIn(0f, 1f) else if (spentToday > 0) 1f else 0f
+    val scope = rememberCoroutineScope()
 
     val cycleFlow = remember(s.cycle.start) { repo.dao.txnsFlow(s.cycle.start.toEpochDay(), s.cycle.nextStart.toEpochDay()) }
     val cycleTxns by cycleFlow.collectAsState(initial = emptyList())
@@ -115,30 +114,32 @@ fun HomeScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 }
             }
 
-            // The one big thing: how much can I spend today?
+            // The one big thing: what is left until the end of the month. Below it, what is really free after what you set apart.
             Column(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                     .background(Brush.linearGradient(HeroGradient))
+                    .clickable { nav.open(Route.Explain(0)) }
                     .padding(20.dp)
             ) {
-                Text("Spent today", color = HeroText.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
+                Text("Available until the end of the month", color = HeroText.copy(alpha = 0.85f), style = MaterialTheme.typography.bodyMedium)
                 Row(verticalAlignment = Alignment.Bottom) {
                     Text(
                         Money.short(shownAmount.value.toDouble()), fontSize = 54.sp, fontWeight = FontWeight.Light,
-                        color = if (over) Color(0xFFF2B8A8) else GoldLight, maxLines = 1,
+                        color = if (b.left < 0) Color(0xFFF2B8A8) else GoldLight, maxLines = 1,
                         style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
                     )
                     Text(" $cur", fontSize = 16.sp, fontWeight = FontWeight.Normal, color = HeroText, modifier = Modifier.padding(bottom = 10.dp))
                 }
-                Gap(10)
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(HeroText.copy(alpha = 0.2f))) {
-                    Box(Modifier.fillMaxWidth(usedToday).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Brush.horizontalGradient(listOf(GoldAccent, GoldLight))))
-                }
-                Gap(12)
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    HeroStat(if (over) "Over today's amount" else "Left for today", Money.short(kotlin.math.abs(b.leftToday)) + " " + cur, Modifier.weight(1f), warn = over)
-                    HeroStat("Available balance", Money.short(b.left) + " " + cur, Modifier.weight(1f).clickable { nav.open(Route.Explain(0)) }, warn = b.left < 0)
-                }
+                Gap(6)
+                Text("${b.daysLeft} days left · Income minus spending and commitments", color = HeroText.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall)
+                Text("Tap to see how it was calculated", color = HeroText.copy(alpha = 0.7f), style = MaterialTheme.typography.labelSmall)
+            }
+
+            if (b.budget > 0) FreeMoneyBlock(s, repo, cur)
+
+            if (prefs.gentleAlerts) {
+                s.paceAlert?.let { a -> PaceCard(a, onClose = { scope.launch { repo.closeAlert("pace") } }, onDetails = { nav.open(Route.Layers) }) }
+                s.leak?.let { l -> LeakCard(l, cur, onClose = { scope.launch { repo.closeAlert("leak") } }, onDetails = { nav.open(Route.Layers) }) }
             }
 
             if (b.budget > 0) ForecastCard(s, cur)
@@ -413,20 +414,9 @@ private fun GuideStep(n: Int, title: String, hint: String, done: Boolean, onClic
     }
 }
 
-@Composable
-private fun HeroStat(label: String, value: String, modifier: Modifier, warn: Boolean = false) {
-    Column(modifier.clip(RoundedCornerShape(14.dp)).background(HeroText.copy(alpha = 0.10f)).padding(10.dp)) {
-        Text(label, color = HeroText.copy(alpha = 0.85f), style = MaterialTheme.typography.labelMedium, maxLines = 1)
-        Text(
-            value, color = if (warn) Color(0xFFF2B8A8) else HeroText, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1,
-            style = androidx.compose.ui.text.TextStyle(fontFeatureSettings = "tnum"),
-        )
-    }
-}
-
 /**
  * Month-end forecast on Today: a status chip, one verdict line, the chart and, under it, the text (daily average,
- * expected leftover, when the money runs out) and the daily tip.
+ * expected leftover, when the money runs out).
  */
 @Composable
 private fun ForecastCard(s: HomeState, cur: String) {
@@ -437,9 +427,8 @@ private fun ForecastCard(s: HomeState, cur: String) {
         Forecast.Status.TIGHT -> Warn
         Forecast.Status.OK -> Good
     }
-    // "Money runs out" is only said when it really runs out before the cycle ends.
-    val runOut = Forecast.runOutIn(b.left, b.avgPerDay, b.daysLeft)
-    val tip = Math.floor(b.dailyAllowance)
+    // By your usual pace (the middle of your days, without the exceptional ones), until when does the money last?
+    val runOut = s.runOutDays
     val headline = when (status) {
         Forecast.Status.OVER -> "You will go over the budget by ${Money.short(-b.forecastDiff)} $cur"
         Forecast.Status.TIGHT -> "You will finish the month with only ${Money.short(b.forecastDiff)} $cur"
@@ -458,29 +447,27 @@ private fun ForecastCard(s: HomeState, cur: String) {
         Text(headline, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.titleMedium, color = color)
         Gap(4)
         Text(
-            if (b.forecastDiff >= 0) "Daily average ${Money.short(b.avgPerDay)} $cur. Expected left at month end: ${Money.short(b.forecastDiff)} $cur"
-            else "Daily average ${Money.short(b.avgPerDay)} $cur. Expected over budget at month end: ${Money.short(-b.forecastDiff)} $cur",
+            if (b.forecastDiff >= 0) "Usual day ${Money.short(s.usualDay)} $cur. Expected left at month end: ${Money.short(b.forecastDiff)} $cur"
+            else "Usual day ${Money.short(s.usualDay)} $cur. Expected over budget at month end: ${Money.short(-b.forecastDiff)} $cur",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (runOut != null) {
-            Gap(4)
-            Text(
-                if (runOut == 0) "At today's pace your money has run out" else "At today's pace your money runs out in $runOut days",
-                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        Gap(4)
+        if (!s.predictionReady) {
+            Text("The guess for when your money runs out shows after a few days of spending.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (runOut == null) {
+            Text("At your usual pace your money lasts to the end of the month", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            Text(if (runOut == 0) "At your usual pace your money has run out" else "At your usual pace your money lasts until", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (runOut > 0) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Money runs out on", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(s.today.plusDays(runOut.toLong()).format(dayFmt), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                }
+                val last = s.today.plusDays(runOut.toLong())
+                Text(last.format(dayFmt), style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
+                val short = java.time.temporal.ChronoUnit.DAYS.between(last, s.cycle.end).toInt()
+                if (short > 0) Text("$short days before the month ends", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        Text("Based on the middle of your days, without exceptional spending.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Gap(8)
         ForecastChart(s, color)
-        if (tip > 0) {
-            Gap(8)
-            Text("Spend up to ${Money.short(tip)} $cur a day to stay within budget", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-        }
     }
 }
 

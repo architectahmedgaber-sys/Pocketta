@@ -189,3 +189,109 @@ export function needWantSplit(items) {
   const total = need + want + unmarked;
   return { need, want, unmarked, total, any: need > 0 || want > 0, percent: (part) => (total <= 0 ? 0 : Math.round(part / total * 100)) };
 }
+
+// ---- 1.34: free money, reserves, pace, tiers, gentle alerts, decision simulator, buying power, weekdays (mirror of core/Spending.kt) ----
+const num = (x) => (Number.isFinite(+x) ? +x : 0);
+
+/** A reserve: { id, name, amount, categoryId|null, dueDay|null, gradual, createdDay, done }. rows: [{ epochDay, categories: [ids], amount }]. */
+export function reserveMatched(r, rows, cycleStart, today) {
+  if (r.categoryId == null) return 0;
+  const from = r.gradual ? Math.max(r.createdDay, cycleStart) : r.createdDay;
+  return rows.filter((x) => x.epochDay >= from && x.epochDay <= today && x.categories.includes(r.categoryId)).reduce((a, x) => a + x.amount, 0);
+}
+export const reserveCounts = (r, nextCycleStart) => !r.done && (r.dueDay == null || r.dueDay < nextCycleStart);
+export const reserveRemaining = (r, matched) => (r.done ? 0 : Math.max(r.amount - matched, 0));
+export const freeMoney = (available, reserved) => available - reserved;
+
+/** A normal day: median-based. One big day is capped at 3x the usual spending day. perDay includes zero days. */
+export function paceRate(perDay) {
+  if (!perDay.length) return 0;
+  const days = perDay.filter((v) => v > 0).sort((a, b) => a - b);
+  if (days.length < 3) return perDay.reduce((a, v) => a + v, 0) / perDay.length;
+  const n = days.length, median = n % 2 ? days[(n - 1) / 2] : (days[n / 2 - 1] + days[n / 2]) / 2, cap = 3 * median;
+  return perDay.reduce((a, v) => a + Math.min(v, cap), 0) / perDay.length;
+}
+export const PACE_MIN_DAYS = 3;
+export const paceRunOutIn = (pot, rate, daysLeft, dayIndex) => (dayIndex < PACE_MIN_DAYS ? null : runOutIn(pot, rate, daysLeft));
+
+const ESSENTIAL_TOP = ['Transport', 'Home', 'Bills', 'Health', 'Education', 'Family'];
+export function tierDefault(name, parentName) {
+  if (['Eating out', 'Delivery', 'Coffee'].includes(name)) return 'OPTIONAL';
+  if (name === 'Groceries' || ESSENTIAL_TOP.includes(name)) return 'ESSENTIAL';
+  if (parentName && ESSENTIAL_TOP.includes(parentName)) return 'ESSENTIAL';
+  return 'OPTIONAL';
+}
+export const isFixedSource = (s) => s === 'BILL' || s === 'INSTALLMENT' || s === 'CIRCLE' || s === 'LOAN';
+
+/** state "cycleStart|firstDay|closed": a gentle alert shows on the first day its reason is true and the next day, once per cycle. Returns [newState, show]. */
+export function alertGate(state, cycleStart, today, reason) {
+  const p = String(state || '').split('|');
+  const same = Number(p[0]) === cycleStart && p[0] !== '';
+  const first = same && p[1] !== undefined && p[1] !== '' ? Number(p[1]) : null;
+  if (same && p[2] === '1') return [state, false];
+  if (first != null) return [state, today - first <= 1];
+  if (!reason) return [state, false];
+  return [`${cycleStart}|${today}|0`, true];
+}
+export function alertClose(state, cycleStart, today) {
+  const p = String(state || '').split('|');
+  const first = Number(p[0]) === cycleStart && p[1] ? Number(p[1]) : null;
+  return `${cycleStart}|${first ?? today}|1`;
+}
+/** Everyday spending ran ahead of the calendar early in the month. */
+export function paceAlert(dayIndex, cycleLength, spent, total) {
+  if (!(total > 0) || dayIndex < 3 || cycleLength <= 0 || dayIndex > Math.floor(cycleLength / 2)) return null;
+  const frac = spent / total, elapsed = dayIndex / cycleLength;
+  if (frac < 0.30 || frac - elapsed < 0.15) return null;
+  return { percent: Math.round(frac * 100), days: dayIndex, spent, total };
+}
+export const smallLimit = (budget) => (budget > 0 ? Math.max(budget * 0.008, 40) : 100);
+/** groups: [{ name, count, total }], commitments: [[name, monthlyAmount]]. */
+export function leakDetect(groups, commitments) {
+  const top = groups.filter((g) => g.count >= 5 && g.total > 0).sort((a, b) => b.total - a.total).slice(0, 2);
+  const count = top.reduce((a, g) => a + g.count, 0);
+  if (!top.length || count < 8) return null;
+  const total = top.reduce((a, g) => a + g.total, 0);
+  const near = commitments.filter(([, v]) => v > 0 && total / v >= 0.6 && total / v <= 1.6).sort((a, b) => Math.abs(Math.log(total / a[1])) - Math.abs(Math.log(total / b[1])))[0];
+  if (!near) return null;
+  return { groups: top, total, count, versusName: near[0], versusAmount: near[1], saveAt20: total * 0.2 };
+}
+
+/** mode: ONCE | SPLIT | SHARE. aheadRemaining: [[ym, remaining]] for the months after this one. */
+export function decisionSimulate(mode, amount, months, available, free, aheadRemaining) {
+  const n = mode === 'ONCE' ? 1 : Math.min(Math.max(Math.floor(months) || 1, 1), 60);
+  const monthly = mode === 'SPLIT' ? amount / n : amount;
+  const ahead = aheadRemaining.slice(0, Math.max(n - 1, 0)).map(([ym, before]) => ({ ym, before, after: before - monthly }));
+  const availableAfter = available - monthly, freeAfter = free - monthly;
+  const verdict = availableAfter < 0 || ahead.some((m) => m.after < 0 && m.before >= 0) ? 'NO' : freeAfter < 0 || ahead.some((m) => m.after < 0) ? 'TIGHT' : 'GOOD';
+  return { monthly, months: n, availableAfter, freeAfter, total: monthly * n, ahead, verdict };
+}
+
+/** Saved prices: [[day, usd, gold]]. One per day, the last 400 days. */
+export function priceAdd(log, day, usd, gold) {
+  return [...(log || []).filter((x) => x[0] !== day), [day, num(usd), num(gold)]].sort((a, b) => a[0] - b[0]).slice(-400);
+}
+export function priceIn(log, from, to) {
+  const mid = (from + to) / 2;
+  return (log || []).filter((x) => x[0] >= from && x[0] <= to).sort((a, b) => Math.abs(a[0] - mid) - Math.abs(b[0] - mid))[0] || null;
+}
+/** { money, dollars|null, gold|null } as fractions (0.2 = 20% more), or null with nothing spent before. now/before: [day, usd, gold] or null. */
+export function powerChange(spentNow, spentBefore, now, before) {
+  if (!(spentBefore > 0)) return null;
+  const via = (a, b) => (a > 0 && b > 0 ? (spentNow / a) / (spentBefore / b) - 1 : null);
+  return { money: spentNow / spentBefore - 1, dollars: now && before ? via(now[1], before[1]) : null, gold: now && before ? via(now[2], before[2]) : null };
+}
+
+/** 0 = Monday … 6 = Sunday. */
+export const weekdayOf = (epochDay) => (((epochDay + 3) % 7) + 7) % 7;
+/** perDay: { epochDay: everyday spending }. Null until 4 weeks and 10 spending days exist. */
+export function weekdayDistribution(perDay, today) {
+  const days = Object.entries(perDay).map(([d, v]) => [Number(d), v]).filter(([d, v]) => v > 0 && d <= today);
+  if (days.length < 10 || today - Math.min(...days.map((x) => x[0])) < 28) return null;
+  const totals = [0, 0, 0, 0, 0, 0, 0];
+  for (const [d, v] of days) totals[weekdayOf(d)] += v;
+  const sum = totals.reduce((a, v) => a + v, 0);
+  if (!(sum > 0)) return null;
+  const order = [0, 1, 2, 3, 4, 5, 6].sort((a, b) => totals[b] - totals[a]);
+  return { totals, shares: totals.map((v) => v / sum), top: order[0], second: order[1] };
+}

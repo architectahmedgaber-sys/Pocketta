@@ -28,6 +28,8 @@ sealed interface Route {
     data object Currencies : Route
     data object Settings : Route
     data object Plan : Route
+    /** 1.34: this month split into fixed, essential and optional, plus which days you spend on and buying power. */
+    data object Layers : Route
     data object Wealth : Route
     /** "How was this worked out?": [tab] 0 Available balance, 1 Everything I own, 2 compare. */
     data class Explain(val tab: Int = 0) : Route
