@@ -293,7 +293,7 @@ class Repo private constructor(private val app: Context) {
         val w = dao.wallets().first { it.id == id }
         val current = walletTotal(p)
         val delta = target - current
-        if (Math.abs(delta) >= Reconcile.EPS) {
+        if (!Reconcile.isMatched(delta)) {
             dao.updateWallet(w.copy(opening = w.opening + delta / p.rateOf(w.currency)))
             logReconcile(ReconcileEntry(LocalDate.now().toEpochDay(), id, Reconcile.ADJUST, delta, "Balance correction from Everything I own"))
         }
@@ -1890,3 +1890,4 @@ class Repo private constructor(private val app: Context) {
         val INCOME_SEED = listOf("Salary", "Gam'eya payout", "Borrowed", "Loan repaid", "Side work", "Gift", "Other income")
     }
 }
+
