@@ -1309,10 +1309,12 @@ class Repo private constructor(private val app: Context) {
         val future = incomeCycle.filter { it.epochDay > t0 }
         val spreadPaid = inCycle.filter { it.type == TxType.EXPENSE && it.spread && it.epochDay <= t0 }
         val beforeCycle = txns.filter { it.epochDay < start && it.type != TxType.TRANSFER }
-        val beforeCycleItems = dao.wallets().map { w ->
-            val amount = w.opening * p.rateOf(w.currency)
-            ExItem("Starting balance · ${w.name}", null, amount, direction = if (amount >= 0) 1 else -1)
-        } + beforeCycle.sortedByDescending { it.epochDay }.map(::item)
+        val openingAfterCorrections = dao.wallets().sumOf { it.opening * p.rateOf(it.currency) }
+        val adjustments = p.reconciles.filter { it.kind == Reconcile.ADJUST }
+        val correctionTotal = adjustments.sumOf { it.amount }
+        val opening = openingAfterCorrections - correctionTotal
+        val beforeCycleItems = listOf(ExItem("Starting balance before corrections", null, opening, direction = if (opening >= 0) 1 else -1)) +
+            beforeCycle.sortedByDescending { it.epochDay }.map(::item)
         val commitItems = upcoming(p, h.cycle.nextStart.plusDays(35)).filter { !it.incoming && !it.spread && it.due.isBefore(h.cycle.nextStart) }
             .map { ExItem(it.title, it.due, it.amount, direction = -1, destination = "commitments") }
         val setAsideItems = ArrayList<ExItem>()
@@ -1326,17 +1328,16 @@ class Repo private constructor(private val app: Context) {
         val cashBeforeLine = cashBefore(p, start)
         val availableLines = listOf(
             ExLine("Income received this month", h.income, "Counts every income dated in this month", incomeCycle.sortedByDescending { it.epochDay }.map(::item)),
-            ExLine("Money from before this month", cashBeforeLine, "Opening balances and earlier income and spending", beforeCycleItems),
+            ExLine("Money from before this month", cashBeforeLine - correctionTotal, "Opening balances before corrections, plus earlier income and spending", beforeCycleItems),
+            ExLine("Balance corrections", correctionTotal, "Saved separately; not counted as income or spending", adjustments.map {
+                ExItem(it.note.ifBlank { "Balance correction" }, LocalDate.ofEpochDay(it.day), Math.abs(it.amount), direction = if (it.amount >= 0) 1 else -1)
+            }),
             ExLine("Salary still expected", h.salaryExpected, "Counted in the budget, but not in your account until it arrives"),
             ExLine("Set aside every month", -h.setAside, "Monthly share of yearly and quarterly bills, savings and goals", setAsideItems),
             ExLine("Spent so far this month", -b.spent, "Not counting bills paid from the set-aside money", spentCycle.sortedByDescending { it.epochDay }.map(::item)),
             ExLine("Bills and installments not paid yet", -b.committed, "Due before this month ends", commitItems),
         ).filter { Math.abs(it.amount) >= 0.005 || it.items.isNotEmpty() }
 
-        val openingAfterCorrections = dao.wallets().sumOf { it.opening * p.rateOf(it.currency) }
-        val adjustments = p.reconciles.filter { it.kind == Reconcile.ADJUST }
-        val correctionTotal = adjustments.sumOf { it.amount }
-        val opening = openingAfterCorrections - correctionTotal
         val incomeAll = txns.filter { it.type == TxType.INCOME && it.epochDay <= t0 }
         val expenseAll = txns.filter { it.type == TxType.EXPENSE && it.epochDay <= t0 }
         val mineLines = listOf(
