@@ -347,7 +347,7 @@ fun TxnRow(t: Txn, categories: List<app.pocketta.data.Category>, onClick: () -> 
     val title = (if (t.source == Source.PIGGY) (if (t.sourceId == Source.GOLD_BUCKET) "🪙 " else "🐷 ") else "") + t.note.ifBlank { categories.firstOrNull { it.id == t.categoryId }?.name ?: if (t.type == TxType.TRANSFER) "Transfer" else "—" }
     val sub = when (t.type) {
         TxType.TRANSFER -> "Transfer"
-        else -> categoryLabel(categories, t.categoryId) + t.tagList.joinToString("") { " · #$it" } +
+        else -> categoryLabel(categories, t.categoryId) + (if (t.exceptional) " · Exceptional" else "") + t.tagList.joinToString("") { " · #$it" } +
             listOf(
                 when (t.need) { "NEED" -> "Need"; "WANT" -> "Want"; else -> "" },
                 when (t.how) { "CASH" -> "Cash"; "CARD" -> "Card"; "WALLET" -> "Wallet"; else -> "" },

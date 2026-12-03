@@ -67,6 +67,13 @@ object Online {
             repo.dao.put(SettingRow("gold", Prefs.formatRates(gold)))
             repo.dao.put(SettingRow("ratesUpdated", j.optString("updated")))
             repo.dao.put(SettingRow("ratesFetchedAt", System.currentTimeMillis().toString()))
+            // One saved price a day (dollar and 21k gold), so later months can be compared in dollars and gold.
+            val usd = m["USD"] ?: 0.0
+            val g21 = gold["21"] ?: 0.0
+            if (usd > 0 || g21 > 0) {
+                val snap = app.pocketta.core.PriceSnap(java.time.LocalDate.now().toEpochDay(), usd, g21)
+                repo.dao.put(SettingRow("priceLog", app.pocketta.core.Power.format(app.pocketta.core.Power.add(p.priceLog, snap))))
+            }
             repo.changed()
         }.isSuccess
     }

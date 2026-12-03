@@ -73,6 +73,7 @@ fun AppRoot(repo: Repo, nav: Nav, prefs: Prefs, authenticate: (String, () -> Uni
                 Route.Currencies -> CurrenciesScreen(repo, nav, prefs)
                 Route.Settings -> SettingsScreen(repo, nav, prefs, authenticate)
                 Route.Plan -> PlanScreen(repo, nav, prefs)
+                Route.Layers -> LayersScreen(repo, nav, prefs)
                 Route.Wealth -> WealthScreen(repo, nav, prefs)
                 is Route.Explain -> ExplainScreen(repo, nav, prefs, current.tab)
                 Route.Notifications -> NotificationsScreen(repo, nav, prefs)

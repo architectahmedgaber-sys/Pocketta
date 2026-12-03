@@ -21,7 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import app.pocketta.core.Decision
 import app.pocketta.core.Money
+import app.pocketta.core.Ym
 import app.pocketta.core.Planning
 import app.pocketta.data.CatStat
 import app.pocketta.data.PlanData
@@ -29,7 +31,7 @@ import app.pocketta.data.Prefs
 import app.pocketta.data.Repo
 import java.time.LocalDate
 
-/** Three tools for deciding ahead: can I afford this, what if I cut something, and what to do when money runs short. */
+/** Three tools for deciding ahead: try a decision, what if I cut something, and what to do when money runs short. */
 @Composable
 fun PlanScreen(repo: Repo, nav: Nav, prefs: Prefs) {
     val version by repo.version.collectAsState()
@@ -43,7 +45,7 @@ fun PlanScreen(repo: Repo, nav: Nav, prefs: Prefs) {
         ) {
             if (d == null) return@Column
             EmergencyCard(d, prefs.baseCurrency, always = true)
-            AffordCard(d, prefs)
+            AffordCard(d, prefs, repo)
             SimulateCard(d, prefs)
             Gap(24)
         }
@@ -60,53 +62,81 @@ private fun PlanLine(label: String, value: String, color: androidx.compose.ui.gr
 
 private fun monthsText(m: Int): String = if (m <= 0) "now" else if (m == 1) "1 month" else "$m months"
 
-/** Enter a price and see what it does to today's number, this month and the savings goal. */
+/**
+ * Try a decision before making it: a big purchase, paying over some months, or joining a new gam'eya.
+ * It shows what happens to the available and the free money now, and to the plan of each coming month. Nothing is saved or sent anywhere.
+ */
 @Composable
-fun AffordCard(d: PlanData, p: Prefs) {
+fun AffordCard(d: PlanData, p: Prefs, repo: Repo) {
     var text by remember { mutableStateOf("") }
-    val price = parseNumber(text) ?: 0.0
+    var monthsText by remember { mutableStateOf("3") }
+    var mode by remember { mutableStateOf(Decision.Mode.ONCE) }
+    var ahead by remember { mutableStateOf<List<Pair<Int, Double>>>(emptyList()) }
+    val version by repo.version.collectAsState()
+    LaunchedEffect(version) { ahead = repo.planAhead() }
+    val amount = parseNumber(text) ?: 0.0
+    val months = (parseNumber(monthsText) ?: 1.0).toInt().coerceIn(1, 60)
     val b = d.home.budget
     val cur = p.baseCurrency
     SectionCard {
-        Label("Can I afford this?")
+        Label("Try a decision")
+        Gap(4)
+        Text("A big purchase, paying over some months, or a new gam'eya. See what it does before you decide.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Gap(8)
-        NumberField("Price", text, { text = it }, suffix = cur)
-        if (price > 0) {
-            val r = Planning.canAfford(price, b.dailyAllowance, b.left, b.daysLeft, p.goalAmount, p.goalSaved, p.savingsPerMonth)
+        Choices(listOf(Decision.Mode.ONCE, Decision.Mode.SPLIT, Decision.Mode.SHARE), mode, {
+            when (it) { Decision.Mode.ONCE -> "Pay it now"; Decision.Mode.SPLIT -> "Pay over months"; Decision.Mode.SHARE -> "New gam'eya" }
+        }, { mode = it })
+        Gap(8)
+        NumberField(if (mode == Decision.Mode.SHARE) "Share each month" else "Price", text, { text = it }, suffix = cur)
+        if (mode != Decision.Mode.ONCE) {
+            Gap(8)
+            NumberField("Number of months", monthsText, { monthsText = it }, decimal = false)
+        }
+        if (amount > 0) {
+            val r = Decision.simulate(mode, amount, months, b.left, d.home.free, ahead)
             val tone = when (r.verdict) {
-                Planning.Verdict.YES -> Good
-                Planning.Verdict.TIGHT -> Warn
-                Planning.Verdict.NO -> MaterialTheme.colorScheme.error
+                Decision.Verdict.GOOD -> Good
+                Decision.Verdict.TIGHT -> Warn
+                Decision.Verdict.NO -> MaterialTheme.colorScheme.error
             }
             Gap(10)
             Text(
                 when (r.verdict) {
-                    Planning.Verdict.YES -> "Yes, you can afford it"
-                    Planning.Verdict.TIGHT -> "You can, but it will be tight"
-                    Planning.Verdict.NO -> "Not this month"
+                    Decision.Verdict.GOOD -> "Yes, it fits"
+                    Decision.Verdict.TIGHT -> "It fits, but it takes from what you set apart"
+                    Decision.Verdict.NO -> "It does not fit"
                 },
                 color = tone, fontWeight = FontWeight.Medium, style = MaterialTheme.typography.titleMedium,
             )
             Gap(6)
-            PlanLine("Daily number now", Money.short(r.dailyBefore) + " " + cur)
-            PlanLine("Daily number after", Money.short(r.dailyAfter) + " " + cur, color = tone, bold = true)
-            PlanLine("Left this month now", Money.short(r.leftBefore) + " " + cur)
-            PlanLine("Left this month after", Money.short(r.leftAfter) + " " + cur, color = tone, bold = true)
-            if (r.shortfall > 0) {
-                Gap(4)
-                Text("It would have to come out of your savings: " + Money.short(r.shortfall) + " " + cur, style = MaterialTheme.typography.bodySmall)
-                val goalMonths = Planning.monthsToGoal(p.goalAmount, p.goalSaved, p.savingsPerMonth)
-                val delay = r.goalDelayMonths
-                if (delay != null && delay > 0 && goalMonths != null) {
-                    val was = Planning.goalDate(d.home.today, goalMonths)
-                    val now = Planning.goalDate(d.home.today, goalMonths + delay)
-                    PlanLine("Goal date", was.format(monthYearFmt) + " → " + now.format(monthYearFmt), color = MaterialTheme.colorScheme.error, bold = true)
-                    Text("Your goal moves back " + monthsText(delay), style = MaterialTheme.typography.bodySmall)
+            if (r.months > 1) PlanLine("Each month", Money.short(r.monthly) + " " + cur)
+            PlanLine("Available now", Money.short(b.left) + " " + cur)
+            PlanLine("Available after", Money.short(r.availableAfter) + " " + cur, color = tone, bold = true)
+            PlanLine("Free now", Money.short(d.home.free) + " " + cur)
+            PlanLine("Free after", Money.short(r.freeAfter) + " " + cur, color = tone, bold = true)
+            if (r.ahead.isNotEmpty()) {
+                Gap(6)
+                Label("What is left in the coming months")
+                for (m in r.ahead) {
+                    PlanLine(
+                        Ym.start(m.ym).format(monthYearFmt), Money.short(m.before) + " → " + Money.short(m.after) + " " + cur,
+                        color = if (m.after < 0) MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.Unspecified, bold = m.after < 0,
+                    )
                 }
+                if (ahead.size < r.months - 1) Text("The plan only looks ${ahead.size} months ahead.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (mode == Decision.Mode.SHARE) Text("The payout when it is your turn is not counted here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (r.availableAfter < 0) {
+                val delay = Planning.canAfford(r.monthly, 0.0, b.left, b.daysLeft, p.goalAmount, p.goalSaved, p.savingsPerMonth).goalDelayMonths
+                Gap(4)
+                Text("It would have to come out of your savings: " + Money.short(-r.availableAfter) + " " + cur, style = MaterialTheme.typography.bodySmall)
+                if (delay != null && delay > 0) Text("Your goal moves back " + monthsText(delay), style = MaterialTheme.typography.bodySmall)
+            }
+            Gap(4)
+            Text("Worked out on this phone only. Nothing is saved or sent.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
             Gap(4)
-            Text("Type a price to see what it does to this month and your goal", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Type an amount to see what it does to this month and the next ones", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

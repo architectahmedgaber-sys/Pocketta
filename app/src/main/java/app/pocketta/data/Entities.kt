@@ -78,6 +78,8 @@ data class Txn(
     val need: String = "",
     val how: String = "",
     val place: String = "",
+    /** 1.34: a big one-off (a trip, a repair). It still comes off the balance, but it is left out of the spending pace and the "money runs out" guess. */
+    val exceptional: Boolean = false,
 ) {
     val base: Double get() = amount * rate
     val tagList: List<String> get() = Tags.split(tags)

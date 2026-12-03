@@ -112,6 +112,17 @@ data class Prefs(
     val weeklyAiWeek: Long = 0,
     val weeklyAiText: String = "",
     val weeklyAiOn: Boolean = true,
+    /** 1.34: gentle alerts on Today (spending pace, small spending that adds up). */
+    val gentleAlerts: Boolean = true,
+    /** Money kept apart by hand for things coming. */
+    val reserves: List<app.pocketta.core.Reserve> = emptyList(),
+    /** Categories moved to another spending layer by hand. */
+    val tiers: Map<Long, app.pocketta.core.Tier> = emptyMap(),
+    /** State of each gentle alert ("cycleStart|firstDay|closed"), one device only. */
+    val paceAlert: String = "",
+    val leakAlert: String = "",
+    /** Dollar and gold prices saved once a day, to compare what was spent in dollars and gold. One device only. */
+    val priceLog: List<app.pocketta.core.PriceSnap> = emptyList(),
 ) {
     fun rateOf(currency: String): Double =
         if (currency == baseCurrency) 1.0 else rates[currency] ?: (if (autoRates) onlineRates[currency] else null) ?: 1.0
@@ -213,6 +224,12 @@ data class Prefs(
                 weeklyAiWeek = l("weeklyAiWeek", 0),
                 weeklyAiText = m["weeklyAiText"].orEmpty(),
                 weeklyAiOn = b("weeklyAiOn", true),
+                gentleAlerts = b("gentleAlerts", true),
+                reserves = app.pocketta.core.Reserves.parse(m["reserves"].orEmpty()),
+                tiers = app.pocketta.core.Tiers.parse(m["tiers"].orEmpty()),
+                paceAlert = m["paceAlert"].orEmpty(),
+                leakAlert = m["leakAlert"].orEmpty(),
+                priceLog = app.pocketta.core.Power.parse(m["priceLog"].orEmpty()),
             )
         }
 

@@ -29,6 +29,8 @@ const DEFAULT_SETTINGS = {
   // 1.14: flexible money, household shopping reserve, weekly summary from Miqrish
   household: 0, weeklyAi: { week: '', text: '' }, weeklyAiOn: true,
   salarySteps: {}, livingBase: 0, livingOverrides: {},
+  // 1.34: reserved money, spending layers moved by hand, gentle alerts, prices saved once a day (this device only)
+  gentleAlerts: true, reserves: [], tiers: {}, paceAlert: '', leakAlert: '', priceLog: [],
   wealthHistory: [], autoRates: true, autoCurrencies: ['USD', 'EUR', 'SAR'], onlineRates: {}, prevOnlineRates: {}, gold: {}, prevGold: {}, ratesUpdated: '', ratesFetchedAt: 0,
 };
 
@@ -168,6 +170,8 @@ export async function refreshRates(force = false) {
     if (j.previous) { [s.prevOnlineRates, s.prevGold] = inBase(j.previous.rates, j.previous.gold); }
     else if (Object.keys(s.onlineRates).length && String(s.ratesUpdated).slice(0, 10) !== String(j.updated).slice(0, 10)) { s.prevOnlineRates = s.onlineRates; s.prevGold = s.gold; }
     s.onlineRates = rates; s.gold = gold; s.ratesUpdated = String(j.updated || ''); s.ratesFetchedAt = Date.now();
+    // One saved price a day (dollar and 21k gold), so later months can be compared in dollars and gold.
+    if (rates.USD > 0 || gold['21'] > 0) s.priceLog = X.priceAdd(s.priceLog, C.todayEpoch(), rates.USD || 0, gold['21'] || 0);
     changed();
     return true;
   } catch (e) { return false; }
@@ -232,7 +236,7 @@ export function categoryLabel(id) {
 function txn(t) {
   return {
     id: nextId(), type: 'EXPENSE', amount: 0, currency: S().baseCurrency, rate: 1, walletId: 0, toWalletId: null,
-    categoryId: null, note: '', epochDay: C.todayEpoch(), createdAt: Date.now(), source: '', sourceId: 0, spread: false, tags: [], ...t,
+    categoryId: null, note: '', epochDay: C.todayEpoch(), createdAt: Date.now(), source: '', sourceId: 0, spread: false, tags: [], exceptional: false, ...t,
   };
 }
 
@@ -820,7 +824,8 @@ export function home(today = C.todayEpoch()) {
   const sum = (l) => l.reduce((a, t) => a + base(t), 0);
   const spentBefore = sum(spending.filter((t) => t.epochDay < today));
   const spentToday = sum(spending.filter((t) => t.epochDay === today));
-  const everyday = sum(spending.filter((t) => !t.source));
+  // An exceptional one-off still comes off the balance, but it is not part of the usual everyday pace.
+  const everyday = sum(spending.filter((t) => !t.source && !t.exceptional));
   // Bills, installments, circle shares and loan payments cover the whole month: no day's own spending.
   const isFixed = (t) => t.source === 'BILL' || t.source === 'INSTALLMENT' || t.source === 'CIRCLE' || t.source === 'LOAN';
   const fixedToday = sum(spending.filter((t) => t.epochDay === today && isFixed(t)));
@@ -831,17 +836,133 @@ export function home(today = C.todayEpoch()) {
   const commitments = all.filter((u) => !u.incoming && !u.spread && u.due < cycle.nextStart).reduce((a, u) => a + u.amount, 0);
   const aside = setAside();
   const groceries = categoryNamed('Groceries', 'EXPENSE');
-  const householdSpent = s.household > 0 && groceries ? sum(spending.filter((t) => !t.source && t.categoryId === groceries)) : 0;
+  const householdSpent = s.household > 0 && groceries ? sum(spending.filter((t) => !t.source && !t.exceptional && t.categoryId === groceries)) : 0;
   const b = C.computeBudget({ cycle, today, incomeReceived: income, salaryExpected, setAside: aside, spentBeforeToday: spentBefore, spentToday, commitments, everydaySpent: everyday, household: s.household || 0, householdSpent, carryIn: (s.carries && s.carries[cycle.start]) || 0, fixedToday });
   const perDay = {};
   for (const t of spending.filter((t) => !isFixed(t))) perDay[t.epochDay] = (perDay[t.epochDay] || 0) + base(t);
   const days = [];
   for (let d = cycle.start; d <= today && d < cycle.nextStart; d++) days.push([d, perDay[d] || 0]);
+  // 1.34: reserved money, free money, the "money runs out" guess and the gentle alerts.
+  const reserves = reserveViews(cycle, today);
+  const counted = reserves.filter((v) => X.reserveCounts(v.reserve, cycle.nextStart));
+  const reserved = counted.reduce((a, v) => a + v.remaining, 0);
+  const usualPerDay = [];
+  for (let d = cycle.start; d <= today && d < cycle.nextStart; d++) usualPerDay.push(sum(spending.filter((t) => t.epochDay === d && !t.source && !t.exceptional)));
+  const usualDay = X.paceRate(usualPerDay);
+  const dayIndex = cycle.dayIndex(today);
+  const once = counted.filter((v) => !v.reserve.gradual).reduce((a, v) => a + v.remaining, 0);
+  const runOutDays = X.paceRunOutIn(b.left - once, usualDay, b.daysLeft, dayIndex);
+  let pace = null, leak = null;
+  if (s.gentleAlerts !== false) {
+    const pa = X.paceAlert(dayIndex, cycle.length, b.flexSpent, b.flexTotal);
+    const [ps, paceShow] = X.alertGate(s.paceAlert, cycle.start, today, pa != null);
+    if (ps !== s.paceAlert) { s.paceAlert = ps; persist(); }
+    if (paceShow) pace = pa;
+    const lk = leakNow(spending, b.budget);
+    const [ls, leakShow] = X.alertGate(s.leakAlert, cycle.start, today, lk != null);
+    if (ls !== s.leakAlert) { s.leakAlert = ls; persist(); }
+    if (leakShow) leak = lk;
+  }
   return {
     cycle, today, budget: b, days, dayReference: cycle.length > 0 ? b.budget / cycle.length : 0,
     upcoming: all.filter((u) => u.due < today + 35), setAside: aside, income, salaryExpected,
     streak: streakNow(today, b, cycle),
+    reserved, free: X.freeMoney(b.left, reserved), reserves, usualDay, runOutDays, predictionReady: dayIndex >= X.PACE_MIN_DAYS && usualDay > 0, pace, leak,
   };
+}
+
+// ---------- 1.34: reserved money, spending layers, weekdays, buying power, decisions ----------
+
+const catIds = (id) => { const c = byId(data.categories, id); return id == null ? [] : c && c.parentId ? [id, c.parentId] : [id]; };
+
+/** Every reserve with what was really spent from it (spending in its category, not counting bills and instalments). */
+function reserveViews(cycle, today) {
+  const list = S().reserves || [];
+  if (!list.length) return [];
+  const rows = data.txns.filter((t) => t.type === 'EXPENSE' && !t.spread && !t.source && t.epochDay <= today)
+    .map((t) => ({ epochDay: t.epochDay, categories: catIds(t.categoryId), amount: base(t) }));
+  return list.map((r) => {
+    const matched = X.reserveMatched(r, rows, cycle.start, today);
+    return { reserve: r, matched, remaining: X.reserveRemaining(r, matched), categoryName: r.categoryId != null ? byId(data.categories, r.categoryId)?.name || null : null };
+  });
+}
+export function saveReserve(r) {
+  const list = S().reserves || [];
+  if (!r.id) S().reserves = [...list, { ...r, id: (list.reduce((a, x) => Math.max(a, x.id), 0)) + 1, createdDay: C.todayEpoch(), done: false }];
+  else S().reserves = list.map((x) => (x.id === r.id ? { ...x, ...r } : x));
+  changed();
+}
+export function deleteReserve(id) { S().reserves = (S().reserves || []).filter((x) => x.id !== id); changed(); }
+export const reserveCategories = () => data.categories.filter((c) => !c.archived && c.kind === 'EXPENSE' && !c.parentId);
+export function closeAlert(kind, today = C.todayEpoch()) {
+  const cs = C.cycleFor(today, S().cycleStart).start;
+  if (kind === 'pace') S().paceAlert = X.alertClose(S().paceAlert, cs, today); else S().leakAlert = X.alertClose(S().leakAlert, cs, today);
+  changed();
+}
+/** The layer of a category: your own choice for it or its parent, else the default by name. */
+function tierOf(id) {
+  const c = byId(data.categories, id);
+  if (!c) return 'OPTIONAL';
+  const parent = c.parentId ? byId(data.categories, c.parentId) : null;
+  const t = S().tiers || {};
+  return t[c.id] || (parent && t[parent.id]) || X.tierDefault(c.name, parent ? parent.name : null);
+}
+export function setTier(categoryId, tier) { S().tiers = { ...(S().tiers || {}), [categoryId]: tier }; changed(); }
+/** Big monthly items to compare small spending with: bills (monthly share), instalments and circle shares still running. */
+function monthlyCommitments() {
+  const out = [];
+  for (const b of data.bills.filter((x) => x.active !== false)) out.push([b.name, C.monthlyShare(b.amount * rateOf(b.currency), b.frequency, b.everyN)]);
+  for (const i of data.installments) if (i.paid < i.total) out.push([i.name, i.amount]);
+  for (const c of data.circles) if (c.paid < c.months) out.push([c.name, c.share]);
+  return out.filter((x) => x[1] > 0);
+}
+function leakNow(spending, budget) {
+  const small = X.smallLimit(budget), groups = {};
+  for (const t of spending) {
+    if (t.source || base(t) > small || tierOf(t.categoryId) !== 'OPTIONAL') continue;
+    const name = byId(data.categories, t.categoryId)?.name || 'Other';
+    const g = groups[name] || (groups[name] = { name, count: 0, total: 0 });
+    g.count++; g.total += base(t);
+  }
+  return X.leakDetect(Object.values(groups), monthlyCommitments());
+}
+/** This month's spending split into fixed, essential and optional. Piggy bank moves and salary are not spending. */
+export function layers(today = C.todayEpoch()) {
+  const cycle = C.cycleFor(today, S().cycleStart);
+  const spend = data.txns.filter((t) => t.type === 'EXPENSE' && !t.spread && t.source !== 'PIGGY' && t.source !== 'SALARY' && cycle.contains(t.epochDay));
+  const items = [];
+  for (const [src, name] of [['BILL', 'Bills'], ['INSTALLMENT', 'Installments'], ['CIRCLE', "Gam'eya"], ['LOAN', 'Loan payments']]) {
+    const sum = spend.filter((t) => t.source === src).reduce((a, t) => a + base(t), 0);
+    if (sum > 0) items.push({ catId: null, name, amount: sum, tier: 'FIXED' });
+  }
+  const by = new Map();
+  for (const t of spend.filter((x) => !x.source)) by.set(t.categoryId ?? null, (by.get(t.categoryId ?? null) || 0) + base(t));
+  for (const [id, amount] of by) items.push({ catId: id, name: id == null ? 'Other' : byId(data.categories, id)?.name || 'Other', amount, tier: tierOf(id) });
+  items.sort((a, b) => b.amount - a.amount);
+  const tiers = ['FIXED', 'ESSENTIAL', 'OPTIONAL'].map((tier) => ({ tier, total: items.filter((i) => i.tier === tier).reduce((a, i) => a + i.amount, 0) }));
+  return { total: items.reduce((a, i) => a + i.amount, 0), tiers, items };
+}
+/** Which days of the week the everyday spending happens on (null until there is enough data). */
+export function weekdays(today = C.todayEpoch()) {
+  const perDay = {};
+  for (const t of data.txns) if (t.type === 'EXPENSE' && !t.spread && !t.source && !t.exceptional) perDay[t.epochDay] = (perDay[t.epochDay] || 0) + base(t);
+  return X.weekdayDistribution(perDay, today);
+}
+/** Everyday spending so far this month against the same days last month, in money, dollars and gold (prices saved once a day on this device). */
+export function power(today = C.todayEpoch()) {
+  const s = S(), cycle = C.cycleFor(today, s.cycleStart), prev = C.previousCycle(cycle, s.cycleStart);
+  const days = Math.max(cycle.dayIndex(today), 1);
+  const everyday = (from, to) => data.txns.filter((t) => t.type === 'EXPENSE' && !t.spread && !t.source && t.epochDay >= from && t.epochDay < to).reduce((a, t) => a + base(t), 0);
+  const now = everyday(cycle.start, today + 1), before = everyday(prev.start, prev.start + days);
+  const usd = (s.autoRates ? s.onlineRates.USD : 0) || s.rates.USD || 0;
+  const nowSnap = [today, usd, (s.gold && s.gold['21']) || 0];
+  const beforeSnap = X.priceIn(s.priceLog, prev.start, prev.nextStart - 1);
+  return { change: X.powerChange(now, before, nowSnap, beforeSnap), spentNow: now, spentBefore: before, days };
+}
+/** What the plan leaves in each of the next months: [[ym, remaining]]. */
+export function planAhead(today = C.todayEpoch()) {
+  const nowYm = P.ymOf(today);
+  return monthPlan(0, 36, today).filter((m) => m.ym > nowYm).map((m) => [m.ym, P.remainingOf(m)]);
 }
 
 /** Flexible spending per day: everyday expenses, without the household shopping that has its own reserve. */
@@ -849,7 +970,7 @@ function flexPerDay(from, to) {
   const groceries = S().household > 0 ? categoryNamed('Groceries', 'EXPENSE') : null;
   const m = {};
   for (const t of data.txns) {
-    if (t.type !== 'EXPENSE' || t.spread || t.source || t.epochDay < from || t.epochDay > to) continue;
+    if (t.type !== 'EXPENSE' || t.spread || t.source || t.exceptional || t.epochDay < from || t.epochDay > to) continue;
     if (groceries && t.categoryId === groceries) continue;
     m[t.epochDay] = (m[t.epochDay] || 0) + base(t);
   }
@@ -890,7 +1011,7 @@ export function planData(today = C.todayEpoch()) {
     const spentSoFar = now[name] || 0;
     return { name, spentSoFar, usual, monthly: usual > 0 ? usual : (dayIndex > 0 ? spentSoFar / dayIndex * h.cycle.length : spentSoFar) };
   }).sort((a, b) => Math.max(b.usual, b.spentSoFar) - Math.max(a.usual, a.spentSoFar));
-  const everyday = data.txns.filter((t) => t.type === 'EXPENSE' && !t.spread && !t.source && t.epochDay >= h.cycle.start && t.epochDay <= today).reduce((a, t) => a + base(t), 0);
+  const everyday = data.txns.filter((t) => t.type === 'EXPENSE' && !t.spread && !t.source && !t.exceptional && t.epochDay >= h.cycle.start && t.epochDay <= today).reduce((a, t) => a + base(t), 0);
   const postponable = h.upcoming.filter((u) => u.kind === 'BILL' && !u.incoming && !u.spread && u.due > today && u.due < h.cycle.nextStart).map((u) => ({ name: u.title, amount: u.amount, due: u.due }));
   const emergency = C.emergency(today, h.cycle, h.budget, everyday, dayIndex, postponable, categories.map((x) => ({ name: x.name, spent: x.spentSoFar })));
   const rises = C.priceRises(categories, dayIndex, h.cycle.length);
