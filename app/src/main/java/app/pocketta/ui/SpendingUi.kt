@@ -111,7 +111,7 @@ private fun ReserveRow(v: ReserveView, today: LocalDate, cur: String, onClick: (
                     v.matched > 0 && r.gradual -> "Spent ${Money.short(v.matched)} · taken off little by little"
                     v.matched > 0 -> "Spent ${Money.short(v.matched)} of ${Money.short(r.amount)}"
                     r.gradual -> "Spent 0 · taken off little by little"
-                    r.dueDay != null -> "Expected " + LocalDate.ofEpochDay(r.dueDay).format(dayFmt)
+                    r.dueDay != null -> "Expected " + LocalDate.ofEpochDay(r.dueDay!!).format(dayFmt)
                     else -> "Set apart"
                 }
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

@@ -912,7 +912,7 @@ class Repo private constructor(private val app: Context) {
         val cycle = CycleMath.cycleFor(today, p.cycleStart)
         val prev = CycleMath.cycleFor(cycle.start.minusDays(1), p.cycleStart)
         val days = cycle.dayIndex(today).coerceAtLeast(1)
-        fun everyday(from: Long, to: Long) = dao.txns(from, to).filter { it.type == TxType.EXPENSE && !it.spread && it.source == Source.NONE }.sumOf { it.base }
+        suspend fun everyday(from: Long, to: Long) = dao.txns(from, to).filter { it.type == TxType.EXPENSE && !it.spread && it.source == Source.NONE && !it.exceptional }.sumOf { it.base }
         val now = everyday(cycle.start.toEpochDay(), today.toEpochDay() + 1)
         val before = everyday(prev.start.toEpochDay(), prev.start.toEpochDay() + days)
         val usd = (if (p.autoRates) p.onlineRates["USD"] else null) ?: p.rates["USD"] ?: 0.0
