@@ -1328,7 +1328,7 @@ class Repo private constructor(private val app: Context) {
         val cashBeforeLine = cashBefore(p, start)
         val availableLines = listOf(
             ExLine("Income received this month", h.income, "Counts every income dated in this month", incomeCycle.sortedByDescending { it.epochDay }.map(::item)),
-            ExLine("Money from before this month", cashBeforeLine - correctionTotal, "The starting balance plus earlier income and spending", beforeCycleItems),
+            ExLine("Money from before this month", cashBeforeLine - correctionTotal, if (cashBeforeLine < -0.005) "Below zero: more was spent before this month than the starting balance and income you recorded. Open the line, then add the missing starting balance or income" else "What you had when this month started: starting balance plus earlier income, minus earlier spending", beforeCycleItems),
             ExLine("Balance corrections", correctionTotal, "Saved separately; not counted as income or spending", adjustments.map {
                 ExItem(it.note.ifBlank { "Balance correction" }, LocalDate.ofEpochDay(it.day), Math.abs(it.amount), direction = if (it.amount >= 0) 1 else -1)
             }),
@@ -1528,20 +1528,24 @@ class Repo private constructor(private val app: Context) {
         return true
     }
 
-    /** End of the month: puts what is left in the piggy bank, or carries it into the next month. Answered once per month. */
-    suspend fun monthEndApply(choice: String, left: Double, cycle: Cycle, remember: Boolean = false) {
+    /**
+     * End of the month: moves the chosen part of what is left to the piggy bank. The rest carries on by itself (Available starts from
+     * the real balance), so nothing else is recorded and nothing is counted twice. Answered once per month.
+     * [choice] is PIGGY (all), CARRY (none), FIXED or PCT with [value]. Returns the amount moved.
+     */
+    suspend fun monthEndApply(choice: String, left: Double, cycle: Cycle, remember: Boolean = false, value: Double = 0.0): Double {
         val p = prefs()
         val key = cycle.start.toEpochDay()
-        if (p.monthEndDone == key) return
-        val amount = Math.floor(left * 100) / 100.0
-        if (amount > 0) {
-            if (choice == MonthEnd.PIGGY) savePiggy(amount, note = "Piggy bank (end of month)")
-            else if (choice == MonthEnd.CARRY)
-                dao.put(SettingRow("carries", MonthEnd.withCarry(p.carries, cycle.nextStart.toEpochDay(), amount)))
-        }
+        if (p.monthEndDone == key) return 0.0
+        val amount = MonthEnd.piggyAmount(choice, value, left)
+        if (amount > 0) savePiggy(amount, note = "Piggy bank (end of month)")
         dao.put(SettingRow("monthEndDone", key.toString()))
-        if (remember) dao.put(SettingRow("monthEndMode", choice))
+        if (remember) {
+            dao.put(SettingRow("monthEndMode", choice))
+            if (choice == MonthEnd.FIXED || choice == MonthEnd.PCT) dao.put(SettingRow("monthEndValue", value.toString()))
+        }
         changed()
+        return amount
     }
 
     /** After the salary arrives: the amount planned for the piggy bank this cycle (0 = nothing to ask). Never moves by itself. */

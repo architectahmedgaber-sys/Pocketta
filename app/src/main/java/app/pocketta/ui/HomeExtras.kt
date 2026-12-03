@@ -291,7 +291,10 @@ fun GoalCard(repo: Repo, prefs: Prefs) {
     }
 }
 
-/** The last two days of the month: a short summary and one question about what is left. Piggy bank or the new month, nothing else. */
+/**
+ * The last two days of the month. What is left carries on to the next month by itself, so the only question is how much of it
+ * to move to the piggy bank. Two quick buttons (all of it, or none of it) and one amount for anything in between.
+ */
 @Composable
 fun MonthEndCard(repo: Repo, s: app.pocketta.data.HomeState) {
     val prefs = s.prefs
@@ -299,7 +302,10 @@ fun MonthEndCard(repo: Repo, s: app.pocketta.data.HomeState) {
     if (!prefs.monthEndReminder || b.daysLeft > 2 || b.left < 1 || prefs.monthEndDone == s.cycle.start.toEpochDay()) return
     val scope = rememberCoroutineScope()
     var always by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
     val cur = prefs.baseCurrency
+    val typed = parseNumber(text) ?: 0.0
+    val move = app.pocketta.core.MonthEnd.piggyAmount(app.pocketta.core.MonthEnd.FIXED, typed, b.left)
     SectionCard(container = MaterialTheme.colorScheme.secondaryContainer) {
         Text(if (b.daysLeft > 1) "The month ends tomorrow" else "The month ends today", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -307,10 +313,29 @@ fun MonthEndCard(repo: Repo, s: app.pocketta.data.HomeState) {
             Column { Text("Budget", style = MaterialTheme.typography.bodySmall); Text(Money.short(b.budget) + " " + cur, fontWeight = FontWeight.Medium) }
             Column { Text("Left", style = MaterialTheme.typography.bodySmall); Text(Money.short(b.left) + " " + cur, fontWeight = FontWeight.Medium) }
         }
-        Text("What should I do with what is left?", style = MaterialTheme.typography.bodyMedium)
+        Text("What is left carries on to next month by itself.", style = MaterialTheme.typography.bodyMedium)
+        OutlinedTextField(
+            value = text, onValueChange = { text = it }, singleLine = true,
+            label = { Text("Move some to the piggy bank (optional)") },
+            suffix = { Text(cur) },
+            keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal, imeAction = ImeAction.Done),
+            shape = FieldShape,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (move > 0) Text(Money.short(move) + " moves to the piggy bank, " + Money.short(b.left - move) + " carries on", style = MaterialTheme.typography.bodySmall)
+        Button(
+            onClick = { scope.launch { repo.monthEndApply(app.pocketta.core.MonthEnd.FIXED, b.left, s.cycle, always, typed) } },
+            enabled = move > 0, modifier = Modifier.fillMaxWidth(), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp),
+        ) { Text("Move this amount") }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.Button(onClick = { scope.launch { repo.monthEndApply(app.pocketta.core.MonthEnd.PIGGY, b.left, s.cycle, always) } }) { Text("🐷 Piggy bank") }
-            androidx.compose.material3.FilledTonalButton(onClick = { scope.launch { repo.monthEndApply(app.pocketta.core.MonthEnd.CARRY, b.left, s.cycle, always) } }) { Text("Next month") }
+            androidx.compose.material3.FilledTonalButton(
+                onClick = { scope.launch { repo.monthEndApply(app.pocketta.core.MonthEnd.PIGGY, b.left, s.cycle, always) } },
+                modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp),
+            ) { Text("🐷 All to the piggy bank", textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
+            androidx.compose.material3.FilledTonalButton(
+                onClick = { scope.launch { repo.monthEndApply(app.pocketta.core.MonthEnd.CARRY, b.left, s.cycle, always) } },
+                modifier = Modifier.weight(1f), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 14.dp),
+            ) { Text("Let it all carry on", textAlign = androidx.compose.ui.text.style.TextAlign.Center) }
         }
         Row(Modifier.clickable { always = !always }, verticalAlignment = Alignment.CenterVertically) {
             androidx.compose.material3.Checkbox(checked = always, onCheckedChange = { always = it })

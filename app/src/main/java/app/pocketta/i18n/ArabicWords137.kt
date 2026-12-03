@@ -8,6 +8,23 @@ object ArabicWords137 {
     )
 
     val words: Map<String, String> = mapOf(
+        "What is left carries on to next month by itself." to "اللي فاضل بيكمل للشهر الجاي لوحده.",
+        "Move some to the piggy bank (optional)" to "حوّل جزء للحصّالة (اختياري)",
+        "# moves to the piggy bank, # carries on" to "# هيتحوّل للحصّالة و# هيكمل للشهر الجاي",
+        "Move this amount" to "حوّل المبلغ ده",
+        "🐷 All to the piggy bank" to "🐷 كله للحصّالة",
+        "Let it all carry on" to "سيبه كله يكمل",
+        "It carries on to next month" to "بيكمل للشهر الجاي",
+        "Always all to piggy bank" to "دايمًا كله للحصّالة",
+        "Always let it carry on" to "دايمًا سيبه يكمل",
+        "Always a fixed amount" to "دايمًا مبلغ ثابت",
+        "Always a percent" to "دايمًا نسبة",
+        "Percent of what is left" to "نسبة من الباقي",
+        "Amount to move" to "المبلغ اللي يتحوّل",
+        "Put in your piggy bank" to "اتحطت في الحصّالة",
+        "What you had when this month started: starting balance plus earlier income, minus earlier spending" to "اللي كان معاك أول الشهر: الرصيد الابتدائي + الدخل السابق − الصرف السابق",
+        "Below zero: more was spent before this month than the starting balance and income you recorded. Open the line, then add the missing starting balance or income" to "أقل من صفر: اتصرف قبل الشهر ده أكتر من الرصيد الابتدائي والدخل المسجّلين. افتح السطر وضيف الرصيد الابتدائي أو الدخل الناقص",
+        "Money from before this month" to "الباقي معاك من قبل أول الشهر",
         "Where the balance comes from" to "الرصيد ده جاي منين",
         "Open a line to see its entries. Tap an entry to edit it." to "افتح أي سطر تشوف عملياته. اضغط على أي عملية تعدّلها.",
         "What remains for this month after spending, commitments and money set aside." to "اللي فاضل للشهر ده بعد الصرف والالتزامات والمحوّش.",

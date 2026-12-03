@@ -64,6 +64,8 @@ data class Prefs(
     val monthEndReminder: Boolean = true,
     /** What to do with the money left at the end of the month: ASK, PIGGY or CARRY. */
     val monthEndMode: String = "ASK",
+    /** The amount (FIXED) or percent (PCT) that goes to the piggy bank at the end of the month. */
+    val monthEndValue: Double = 0.0,
     /** The month (its start day) whose end was already answered. */
     val monthEndDone: Long = 0,
     /** Money carried over into a month: "startDay=amount;...". */
@@ -202,6 +204,7 @@ data class Prefs(
                 monthEndReminder = b("monthEndReminder", true),
                 monthEndMode = app.pocketta.core.MonthEnd.mode(m["monthEndMode"].orEmpty()),
                 monthEndDone = l("monthEndDone", 0),
+                monthEndValue = d("monthEndValue", 0.0),
                 carries = m["carries"].orEmpty(),
                 wealthHistory = WealthLog.parse(m["wealthHistory"].orEmpty()),
                 riseAlerted = m["riseAlerted"].orEmpty(),

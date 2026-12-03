@@ -315,6 +315,17 @@ export function goldSell(buys, karat, grams) {
   }
   return { buys: out.filter((b) => b.grams > 1e-9), cost };
 }
+/**
+ * How much goes to the piggy bank at the end of the month (same rules as core/.../MonthEnd.kt). What is left always carries on by itself,
+ * so only the moved part is recorded. PIGGY = all, CARRY = none, FIXED = a fixed amount (never more than is left), PCT = a percent.
+ */
+export function monthEndAmount(mode, value, left) {
+  if (!(left > 0)) return 0;
+  const v = Number(value) || 0;
+  const raw = mode === 'PIGGY' ? left : mode === 'FIXED' ? Math.min(Math.max(v, 0), left) : mode === 'PCT' ? left * Math.min(Math.max(v, 0), 100) / 100 : 0;
+  return Math.floor(raw * 100 + 1e-9) / 100;
+}
+
 /** Whole pounds worth moving into the goal at month end (never more than the goal still needs); 0 = do not suggest. */
 export function suggestMove(left, goalAmount, goalSaved, minimum = 50) {
   if (!(goalAmount > 0) || goalSaved >= goalAmount) return 0;
