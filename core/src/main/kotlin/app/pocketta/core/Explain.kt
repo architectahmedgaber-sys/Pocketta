@@ -2,7 +2,7 @@ package app.pocketta.core
 
 /**
  * "How was this number worked out?" Two numbers on the app answer different questions:
- * the Available balance is what the budget of this month says is left, "Everything I own" is what the account holds.
+ * the Available balance is the money of your account that is free to spend (it starts from what you had before this month), "Everything I own" is what the account holds.
  * [bridge] walks from the first to the second with one line for each reason they differ, and whatever is left over
  * is shown as [Bridge.unexplained] so a gap can never hide.
  */
@@ -20,7 +20,6 @@ object Explain {
         commitments: Double,
         setAside: Double,
         salaryExpected: Double,
-        cashBeforeCycle: Double,
         futureIncome: Double,
         spreadSpent: Double,
         piggy: Double,
@@ -30,7 +29,6 @@ object Explain {
             Line("Bills and installments not paid yet", commitments),
             Line("Set aside every month", setAside),
             Line("Salary not received yet", -salaryExpected),
-            Line("Money from before this month", cashBeforeCycle),
             Line("Income dated after today", -futureIncome),
             Line("Spread bills already paid", -spreadSpent),
             Line("Piggy bank", piggy),
