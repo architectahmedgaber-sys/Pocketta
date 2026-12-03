@@ -1420,4 +1420,8 @@ function actualMonth(ym, tx) {
   const committed = ['BILL', 'INSTALLMENT', 'CIRCLE', 'LOAN', 'PIGGY'];
   return {
     ym, actual: true, salary: inc.reduce((a, t) => a + base(t), 0) - payout - loansIn - sum(inc, 'PIGGYOUT'), payout, loansIn,
-    bills: sum(exp, 'BILL'), installments: sum(e
+    bills: sum(exp, 'BILL'), installments: sum(exp, 'INSTALLMENT'), cards: 0, circleShares: sum(exp, 'CIRCLE'), loansOut: sum(exp, 'LOAN'),
+    living: exp.filter((t) => !committed.includes(t.source)).reduce((a, t) => a + base(t), 0), lines: [],
+  };
+}
+
