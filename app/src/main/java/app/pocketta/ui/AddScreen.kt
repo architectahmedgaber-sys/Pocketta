@@ -129,12 +129,12 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
     var typeByHand by remember { mutableStateOf(false) }
     // New entries start with one sentence, then a review you can change; the extra fields stay folded until asked for.
     val simple = route.txnId == 0L && route.smsId == 0 && (route.type == TxType.EXPENSE || route.type == TxType.INCOME)
-    var reviewing by remember { mutableStateOf(route.amount > 0 || route.note.isNotBlank() || route.category != 0L || route.day != 0L || route.wallet != 0L) }
+    var reviewing by remember { mutableStateOf(true) } // one step: name and amount on the same screen
     var detailsOpen by remember { mutableStateOf(false) }
     var loanOpen by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val amountFocus = remember { FocusRequester() }
-    LaunchedEffect(route.txnId) { if (route.txnId == 0L) runCatching { amountFocus.requestFocus() } }
+    LaunchedEffect(route.txnId) { if (route.txnId == 0L) runCatching { focus.requestFocus() } }
 
     // Load the transaction being edited, or pick sensible defaults for a new one.
     LaunchedEffect(route.txnId, categories.isNotEmpty()) {
@@ -269,13 +269,12 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
             }
             if (another && editing == null) {
                 input = ""; noteField = ""; categoryId = null; parentId = null; pickedByHand = false; tagsText = ""
-                need = ""; how = ""; place = ""; exceptional = false; reviewing = false; detailsOpen = false; typeByHand = false
+                need = ""; how = ""; place = ""; exceptional = false; detailsOpen = false; typeByHand = false
             } else nav.back()
         }
     }
 
     val listen = rememberVoiceInput(prefs.lang, onText = { noteField = it }, onMessage = { scanState = it.ifBlank { null } }, allowOnline = true)
-    LaunchedEffect(simple, reviewing) { if (simple && !reviewing) runCatching { focus.requestFocus() } }
     val title = when {
         editing != null -> "Edit"
         type == TxType.INCOME -> "Add income"
@@ -299,52 +298,6 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (simple && !reviewing) {
-                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                        val kinds = listOf(TxType.EXPENSE to "Expense", TxType.INCOME to "Income")
-                        kinds.forEachIndexed { i, (t, label) ->
-                            SegmentedButton(
-                                selected = type == t, onClick = { type = t; typeByHand = true; categoryId = null; parentId = null; pickedByHand = false },
-                                shape = SegmentedButtonDefaults.itemShape(i, kinds.size),
-                            ) { Text(label) }
-                        }
-                    }
-                    Label("Write it like you speak")
-                    OutlinedTextField(
-                        value = noteField, onValueChange = { noteField = it },
-                        placeholder = { Text("taxi 80") },
-                        textStyle = MaterialTheme.typography.headlineSmall,
-                        minLines = 2, shape = FieldShape,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Sentences),
-                        keyboardActions = KeyboardActions(onDone = { if (noteField.isNotBlank()) reviewing = true }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    )
-                    Text("Examples: taxi 80 · coffee 100 · rent 4000 on the 1st", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (favs.isNotEmpty() && type == TxType.EXPENSE) {
-                        Label("Quick repeat")
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            for (f in favs) FavChip(
-                                f.note + " " + Money.fmt(f.amount),
-                                onTap = {
-                                    scope.launch {
-                                        val t = repo.addFavourite(f)
-                                        checkOverBudget(context, repo, prefs)
-                                        UndoBus.show("Saved") { repo.deleteTxn(t) }
-                                        nav.back()
-                                    }
-                                },
-                                onHold = { scope.launch { repo.hideFavourite(f); favs = repo.favourites() } },
-                            )
-                        }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                        androidx.compose.material3.FilledTonalButton(onClick = { listen() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("🎤 Voice") }
-                        if (type == TxType.EXPENSE) {
-                            androidx.compose.material3.FilledTonalButton(onClick = { startCamera(); reviewing = true }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Receipt") }
-                        }
-                    }
-                    scanState?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                } else {
                 if (editing?.source.let { it != null && it != Source.NONE }) {
                     Text("This was recorded from a bill, installment, gam'eya or loan.", style = MaterialTheme.typography.bodySmall)
                 }
@@ -369,35 +322,18 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                 OutlinedTextField(
                     value = noteField,
                     onValueChange = { noteField = it },
-                    placeholder = { Text(if (type == TxType.EXPENSE) "Type it: koshary 60, salary 9000, borrowed 3000 from Sam" else "Note (optional)") },
+                    label = { Text(if (type == TxType.INCOME) "What is it?" else "What did you buy?") },
+                    placeholder = { Text(if (type == TxType.INCOME) "salary" else "koshary") },
                     singleLine = true,
                     shape = FieldShape,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Sentences),
-                    keyboardActions = KeyboardActions(onDone = { save() }),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, capitalization = KeyboardCapitalization.Sentences),
+                    keyboardActions = KeyboardActions(onNext = { runCatching { amountFocus.requestFocus() } }),
                     trailingIcon = micButton,
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
-                if (editing == null && noteField.isNotBlank()) {
-                    val hint = when {
-                        loanIntent -> if (intent.kind == QuickKind.BORROWED) "A loan: you borrowed. You will see the repayment schedule before anything is saved."
-                            else "A loan: you lent. You will see the repayment schedule before anything is saved."
-                        !intent.confident && amount == null -> "Add an amount, for example: coffee 30"
-                        !intent.confident -> "Not sure what this is: pick the type and category below."
-                        else -> null
-                    }
-                    hint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                }
-                if (editing == null && noteField.isNotBlank() && intent.confident && amount != null && !loanIntent && type != PIGGY && type != TxType.TRANSFER) {
-                    Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp),
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Understood", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-                            Text(if (type == TxType.INCOME) "Income" else "Expense", color = MaterialTheme.colorScheme.onSecondaryContainer)
-                            Text(Money.fmt(amount) + " " + currency, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                        }
-                        Text("Change anything below, then save.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    }
+                if (loanIntent) {
+                    Text(if (intent.kind == QuickKind.BORROWED) "A loan: you borrowed. You will see the repayment schedule before anything is saved."
+                        else "A loan: you lent. You will see the repayment schedule before anything is saved.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     val types = if (type == TxType.TRANSFER) listOf(TxType.TRANSFER to "Transfer") else if (editing != null) listOf(TxType.EXPENSE to "Expense", TxType.INCOME to "Income") else listOf(TxType.EXPENSE to "Expense", TxType.INCOME to "Income", PIGGY to "🐷 Piggy bank")
@@ -431,8 +367,8 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                             singleLine = true,
                             textStyle = numStyle,
                             cursorBrush = androidx.compose.ui.graphics.SolidColor(MaterialTheme.colorScheme.onPrimaryContainer),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                            keyboardActions = KeyboardActions(onNext = { runCatching { focus.requestFocus() } }),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { save() }),
                             decorationBox = { inner ->
                                 Box(Modifier.widthIn(min = 60.dp), contentAlignment = Alignment.Center) {
                                     if (input.isEmpty()) Text(amount?.let { Money.fmt(it) } ?: "0", style = numStyle.copy(color = MaterialTheme.colorScheme.onSurfaceVariant))
@@ -579,15 +515,8 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                 }
                 }
                 Gap(4)
-                }
             }
-            if (simple && !reviewing) {
-                Button(
-                    onClick = { reviewing = true }, enabled = noteField.isNotBlank() || input.isNotBlank(),
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(54.dp),
-                    shape = RoundedCornerShape(18.dp),
-                ) { Text("Review before saving", fontSize = 17.sp) }
-            } else {
+            run {
                 Button(
                     onClick = { save() }, enabled = canSave,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(54.dp),

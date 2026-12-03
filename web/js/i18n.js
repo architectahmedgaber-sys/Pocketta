@@ -452,6 +452,8 @@ const EXTRA = {
   "My goal": "هدفي",
   "What did you buy?": "اشتريت إيه؟",
   "What is it?": "إيه ده؟",
+  "koshary": "كشري",
+  "salary": "مرتب",
   "Bought before: tap one": "اشتريتها قبل كده: اضغط على واحدة",
   "Other day": "يوم تاني",
   "Pick a day": "اختار يوم",
