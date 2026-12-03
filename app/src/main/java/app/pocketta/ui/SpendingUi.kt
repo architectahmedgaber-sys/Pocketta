@@ -51,10 +51,11 @@ import java.time.LocalDate
 
 /** The three numbers under the green card: free = available − reserved, then the free money and the money kept apart by hand. */
 @Composable
-fun FreeMoneyBlock(s: HomeState, repo: Repo, cur: String) {
+fun FreeMoneyBlock(s: HomeState, repo: Repo, cur: String, compact: Boolean = false) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Reserve?>(null) }
-    val warm = Color(0xFFB07A00)
+    val warm = Reserved
+    if (!compact) {
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
         EqCell("Free for real", Money.short(s.free), Modifier.weight(1f), if (s.free < 0) MaterialTheme.colorScheme.error else Good)
         Text("=", color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -73,6 +74,7 @@ fun FreeMoneyBlock(s: HomeState, repo: Repo, cur: String) {
         Gap(4)
         Text("It can be 0 one day and spent all at once the next. There is no number for each day.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+    }
     SectionCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label("Reserved for what is coming", Modifier.weight(1f))
@@ -85,7 +87,7 @@ fun FreeMoneyBlock(s: HomeState, repo: Repo, cur: String) {
                     Text("🛒 Household shopping", maxLines = 1)
                     Text("Groceries use it first · taken off little by little", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(Money.short(s.householdLeft), fontWeight = FontWeight.Medium, color = Color(0xFFB07A00))
+                Text(Money.short(s.householdLeft), fontWeight = FontWeight.Medium, color = Reserved)
             }
         }
         if (shown.isEmpty() && s.householdLeft <= 0) {
@@ -125,7 +127,7 @@ private fun ReserveRow(v: ReserveView, today: LocalDate, cur: String, onClick: (
                 }
                 Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(Money.short(v.remaining), fontWeight = FontWeight.Medium, color = Color(0xFFB07A00))
+            Text(Money.short(v.remaining), fontWeight = FontWeight.Medium, color = Reserved)
         }
         if (r.gradual && r.amount > 0) Progress((v.matched / r.amount).toFloat().coerceIn(0f, 1f), color = Color(0xFFD9A620), modifier = Modifier.padding(top = 4.dp).width(160.dp))
     }
@@ -207,7 +209,7 @@ fun PaceCard(a: PaceAlert, onClose: () -> Unit, onDetails: () -> Unit) {
 /** Small spending that adds up close to a big commitment. */
 @Composable
 fun LeakCard(l: Leak, cur: String, onClose: () -> Unit, onDetails: () -> Unit) {
-    val amber = Color(0xFFB07A00)
+    val amber = Reserved
     SectionCard(container = amberBg) {
         Row(verticalAlignment = Alignment.Top) {
             Column(Modifier.weight(1f)) {

@@ -51,8 +51,8 @@ sealed interface Route {
     data object Search : Route
 }
 
-/** Five equal tabs; Miqrish (Assistant) is the centre one. Adding a transaction is the "+ Add" button on Today and Month. */
-val tabs = listOf(Route.Home, Route.Month, Route.Assistant, Route.Commit, Route.More)
+/** Five equal tabs; Today, Month, Commitments, Miqrish, More. Adding a transaction is the "+ Add" button on Today and Month. */
+val tabs = listOf(Route.Home, Route.Month, Route.Commit, Route.Assistant, Route.More)
 
 /** A tiny back stack: one tab at the bottom, screens opened on top of it. */
 class Nav {

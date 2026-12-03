@@ -73,7 +73,7 @@ object ArabicWords {
         Regex("""▲ (\d+)% vs your usual""") to "▲ @1% عن المعتاد",
         Regex("""Synced · (.+)""") to "اتزامن · @1",
         Regex("""Not synced · last time (.+)""") to "مش متزامن · آخر مرة @1",
-    ) + ArabicWords134.rules + ArabicWords135.rules
+    ) + ArabicWords134.rules + ArabicWords135.rules + ArabicWords137.rules
 
     val dict: Map<String, String> = mapOf(
         // Tabs and screens
@@ -1114,5 +1114,5 @@ object ArabicWords {
         "Taken from your account, not from this month's budget" to "اتخصمت من حسابك، مش من ميزانية الشهر ده",
         "In the budget, not in your account yet" to "في الميزانية، مش في حسابك لسه",
         "Still in your account, already taken from the budget" to "لسه في حسابك، واتخصمت من الميزانية",
-    ) + ArabicWords134.words + ArabicWords135.words
+    ) + ArabicWords134.words + ArabicWords135.words + ArabicWords137.words
 }
