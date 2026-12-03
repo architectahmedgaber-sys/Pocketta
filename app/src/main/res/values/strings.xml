@@ -1,13 +1,13 @@
 <resources>
     <string name="app_name">Pocketta</string>
     <string name="widget_hero">Pocketta card</string>
-    <string name="widget_hero_desc">Today\'s number in a coloured card, with the dollar and gold</string>
-    <string name="widget_today">Today\'s allowance</string>
-    <string name="widget_today_desc">How much you can spend today</string>
+    <string name="widget_hero_desc">Your free money in a coloured card, with the dollar and gold</string>
+    <string name="widget_today">Free money</string>
+    <string name="widget_today_desc">How much of this month\'s money is free</string>
     <string name="widget_add">Add expense</string>
     <string name="widget_add_desc">One tap to log an expense</string>
     <string name="widget_month">This month</string>
-    <string name="widget_month_desc">What\'s left of this month\'s budget</string>
+    <string name="widget_month_desc">Free money and what is available this month</string>
     <string name="widget_upcoming">Next up</string>
     <string name="widget_upcoming_desc">Upcoming bills, installments and circle shares</string>
     <string name="tile_label">Add expense</string>
@@ -36,5 +36,5 @@
     <string name="widget_quickcats">Quick categories</string>
     <string name="widget_quickcats_desc">One-tap buttons to add an expense in a category</string>
     <string name="widget_streak">Green days</string>
-    <string name="widget_streak_desc">Days in a row under your daily budget</string>
+    <string name="widget_streak_desc">Days in a row on track with your weekly saving challenge</string>
 </resources>

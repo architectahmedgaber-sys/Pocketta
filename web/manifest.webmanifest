@@ -1,7 +1,7 @@
 {
   "name": "Pocketta",
   "short_name": "Pocketta",
-  "description": "Your money for the month: daily allowance, bills, installments, gam'eya and loans.",
+  "description": "Your money for the month: available and free money, bills, installments, gam'eya and loans.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -188,7 +188,7 @@ fun WeekCard(repo: Repo, s: HomeState) {
             val (first, second) = app.pocketta.core.Planning.weekSentences(d.spent, pct, d.topCategory, d.daysUnder, cur)
             Text(first, style = MaterialTheme.typography.bodyMedium)
             Text(second, style = MaterialTheme.typography.bodyMedium)
-            Text("💡 " + app.pocketta.core.Streak.weeklyTip(d.spent, d.previous, d.topCategory, s.budget.flexLeft, s.budget.daysLeft), fontWeight = FontWeight.Medium)
+            Text("💡 " + app.pocketta.core.Streak.weeklyTip(d.spent, d.previous, d.topCategory, s.free, s.budget.daysLeft), fontWeight = FontWeight.Medium)
             if (!app.pocketta.ai.AiKey.has(context)) {
                 Text("Add your own key in Miqrish to get this written for you every Friday.", style = MaterialTheme.typography.bodySmall)
             }

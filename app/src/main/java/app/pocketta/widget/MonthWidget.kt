@@ -57,10 +57,10 @@ private fun MonthContent(s: HomeState) {
                 Spacer(GlanceModifier.width(14.dp))
                 Column {
                     label(title, 12)
-                    value(Money.short(b.left) + " left", 22, leftColor)
+                    value(Money.short(b.left) + " available", 22, leftColor)
                     Spacer(GlanceModifier.height(2.dp))
                     label("Spent ${Money.short(b.spent)} · bills ${Money.short(b.committed)}", 11)
-                    label("${b.daysLeft} days left" + if (b.daysLeft > 0 && b.left > 0) " · " + Money.short(b.left / b.daysLeft) + " a day" else "", 11)
+                    label("Free ${Money.short(s.free)} · ${b.daysLeft} days left", 11)
                 }
             }
         }
@@ -80,7 +80,7 @@ private fun MonthContent(s: HomeState) {
             )
             Spacer(GlanceModifier.height(6.dp))
             Row(modifier = GlanceModifier.fillMaxWidth()) {
-                label("${Money.short(b.left)} left", 11)
+                label("${Money.short(b.left)} available", 11)
                 Spacer(GlanceModifier.defaultWeight())
                 label("${b.daysLeft} days", 11)
             }

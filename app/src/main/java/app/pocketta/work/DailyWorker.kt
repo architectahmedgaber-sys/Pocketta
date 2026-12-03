@@ -73,18 +73,18 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         return Result.success()
     }
 
-    /** "You can spend 250 EGP today", with the dollar and gold underneath (and the week's total on Friday). */
+    /** "1,200 EGP free", with the dollar and gold underneath (and the week's total on Friday). */
     private suspend fun morningMessage(repo: Repo) {
         val s = repo.home()
         val p = s.prefs
         val b = s.budget
         if (b.budget <= 0 && s.salaryExpected <= 0) return
         val ar = p.lang == Tr.AR
-        val amount = Money.short(kotlin.math.abs(b.flexLeft))
+        val amount = Money.short(kotlin.math.abs(s.free))
         val title = when {
-            b.flexLeft < 0 -> if (ar) "عديت المبلغ المرن بـ $amount ${p.baseCurrency}" else "Over the flexible amount by $amount ${p.baseCurrency}"
-            ar -> "متبقي للمرن $amount ${p.baseCurrency}"
-            else -> "$amount ${p.baseCurrency} left for flexible spending"
+            s.free < 0 -> if (ar) "الحر خلص وعديته بـ $amount ${p.baseCurrency}" else "Free money used up by $amount ${p.baseCurrency}"
+            ar -> "الحر $amount ${p.baseCurrency} · المتاح ${Money.short(b.left)}"
+            else -> "$amount ${p.baseCurrency} free · ${Money.short(b.left)} available"
         }
         val lines = ArrayList<String>()
         if (s.today.dayOfWeek == DayOfWeek.FRIDAY) {
@@ -96,7 +96,7 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
                     val pct = if (w.previous > 0) ((w.spent - w.previous) / w.previous * 100).toInt() else null
                     val (first, second) = app.pocketta.core.Planning.weekSentences(w.spent, pct, w.topCategory, w.daysUnder, p.baseCurrency)
                     lines += Tr.t(first, p.lang) + " " + Tr.t(second, p.lang)
-                    lines += Tr.t(app.pocketta.core.Streak.weeklyTip(w.spent, w.previous, w.topCategory, b.flexLeft, b.daysLeft), p.lang)
+                    lines += Tr.t(app.pocketta.core.Streak.weeklyTip(w.spent, w.previous, w.topCategory, s.free, b.daysLeft), p.lang)
                 }
             }
         }

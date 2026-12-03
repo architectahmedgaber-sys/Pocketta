@@ -87,8 +87,8 @@ fun NotificationsScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 Gap(4)
                 SwitchRow("Bills, installments and loans due", "The days before the due date that you chose on each one", prefs.notifyDue) { v -> scope.launch { repo.set("notifyDue", v) } }
                 SwitchRow("Gam'eya", "Your installments, and the day before and on your turn", prefs.notifyGameya) { v -> scope.launch { repo.set("notifyGameya", v) } }
-                SwitchRow("Going over today's budget", "Once a day, right when you pass it", prefs.budgetAlert) { v -> scope.launch { repo.set("budgetAlert", v) } }
-                SwitchRow("Morning message", "Today's number, the dollar and gold, and your week on Friday", prefs.morning) { v -> scope.launch { repo.set("morning", v) } }
+                SwitchRow("Free money used up", "Once a day, when your free money for the month runs out", prefs.budgetAlert) { v -> scope.launch { repo.set("budgetAlert", v) } }
+                SwitchRow("Morning message", "Your free money, the dollar and gold, and your week on Friday", prefs.morning) { v -> scope.launch { repo.set("morning", v) } }
                 SwitchRow("End of the month", "Offers to put what's left in your piggy bank", prefs.monthEndReminder) { v -> scope.launch { repo.set("monthEndReminder", v) } }
                 if (prefs.monthEndReminder) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for ((m, label) in listOf("ASK" to "Ask me", "PIGGY" to "Always piggy bank", "CARRY" to "Always next month")) {

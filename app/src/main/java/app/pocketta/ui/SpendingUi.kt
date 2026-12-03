@@ -79,7 +79,16 @@ fun FreeMoneyBlock(s: HomeState, repo: Repo, cur: String) {
             TextButton(onClick = { adding = true }) { Text("+ Add") }
         }
         val shown = s.reserves.filter { !it.reserve.done }
-        if (shown.isEmpty()) {
+        if (s.householdLeft > 0) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("🛒 Household shopping", maxLines = 1)
+                    Text("Groceries use it first · taken off little by little", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Text(Money.short(s.householdLeft), fontWeight = FontWeight.Medium, color = Color(0xFFB07A00))
+            }
+        }
+        if (shown.isEmpty() && s.householdLeft <= 0) {
             Text("Money you set apart for a trip, a gift or a month of orders. It comes off the free money until you really spend it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         for (v in shown) ReserveRow(v, s.today, cur) { editing = v.reserve }

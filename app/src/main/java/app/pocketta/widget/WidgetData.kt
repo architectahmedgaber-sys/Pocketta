@@ -138,13 +138,13 @@ object WidgetData {
         return out
     }
 
-    /** How many days in a row (counting back from today) you stayed within the daily budget. */
-    fun streak(s: HomeState): Int {
-        if (s.dayReference <= 0) return 0
-        var n = 0
-        for ((_, spent) in s.days.reversed()) {
-            if (spent <= s.dayReference) n++ else break
-        }
-        return n
+    /** Days in a row the last 7 days stayed within the weekly saving challenge (same number as the card on Today). */
+    fun streak(s: HomeState): Int = s.streak?.days ?: 0
+
+    /** Share of the month's money that is gone or set apart (1 = nothing free). Same free money as Today. */
+    fun usedFraction(s: HomeState): Float {
+        val b = s.budget
+        if (b.budget <= 0) return 1f
+        return ((b.budget - s.free) / b.budget).toFloat().coerceIn(0f, 1f)
     }
 }

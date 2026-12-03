@@ -101,6 +101,7 @@ data class HomeState(
     val today: LocalDate,
     val budget: BudgetResult,
     val days: List<Pair<LocalDate, Double>>,
+    /** A usual spending day (median based, no exceptional spending). Only used to show which days were light or heavy; never a limit. */
     val dayReference: Double,
     val upcoming: List<Upcoming>,
     val setAside: Double,
@@ -111,6 +112,8 @@ data class HomeState(
     val reserved: Double = 0.0,
     val free: Double = 0.0,
     val reserves: List<ReserveView> = emptyList(),
+    /** What is left of the monthly household shopping amount (it counts inside [reserved]). */
+    val householdLeft: Double = 0.0,
     /** A normal day's spending (median based, without the exceptional ones) and when it runs the money out (days from today, null = it lasts). */
     val usualDay: Double = 0.0,
     val runOutDays: Int? = null,
@@ -732,7 +735,6 @@ class Repo private constructor(private val app: Context) {
         val everyday = spending.filter { it.source == Source.NONE && !it.exceptional }.sumOf { it.base }
         // Bills, installments, circle shares and loan payments cover the whole month: they leave the budget but are no day's own spending.
         fun fixed(t: Txn) = t.source == Source.BILL || t.source == Source.INSTALLMENT || t.source == Source.CIRCLE || t.source == Source.LOAN
-        val fixedToday = spending.filter { it.epochDay == t0 && fixed(it) }.sumOf { it.base }
         val salaryPosted = txns.any { it.source == Source.SALARY }
         val salaryExpected = salaryDateIn(cycle, p.salaryDay)?.let { sd -> if (!salaryPosted) salaryFor(p, sd) else 0.0 } ?: 0.0
         val all = upcoming(p, cycle.nextStart.plusDays(35))
@@ -747,7 +749,6 @@ class Repo private constructor(private val app: Context) {
                 spentBeforeToday = spentBefore, spentToday = spentToday, commitments = commitments, everydaySpent = everyday,
                 household = p.household, householdSpent = householdSpent,
                 carryIn = MonthEnd.carryIn(p.carries, cycle.start.toEpochDay()),
-                fixedToday = fixedToday,
             )
         )
         val streak = streakNow(p, today, result, cycle)
@@ -758,7 +759,9 @@ class Repo private constructor(private val app: Context) {
         val cats = dao.categories().associateBy { it.id }
         val reserves = reserveViews(p, cycle, today, cats)
         val counted = reserves.filter { Reserves.counts(it.reserve, cycle.nextStart.toEpochDay()) }
-        val reserved = counted.sumOf { it.remaining }
+        // Household shopping kept apart each month is a reserve too: what is left of it comes off the free money.
+        val householdLeft = if (p.household > 0) (p.household - householdSpent).coerceAtLeast(0.0) else 0.0
+        val reserved = counted.sumOf { it.remaining } + householdLeft
         val usualPerDay = cycle.days().filter { !it.isAfter(today) }.map { d ->
             spending.filter { it.epochDay == d.toEpochDay() && it.source == Source.NONE && !it.exceptional }.sumOf { it.base }
         }
@@ -781,9 +784,9 @@ class Repo private constructor(private val app: Context) {
         }
         return HomeState(
             prefs = p, cycle = cycle, today = today, budget = result, days = days,
-            dayReference = if (cycle.lengthDays > 0) result.budget / cycle.lengthDays else 0.0,
+            dayReference = rate,
             upcoming = all.filter { it.due.isBefore(today.plusDays(35)) }, setAside = setAside, income = income, salaryExpected = salaryExpected, streak = streak,
-            reserved = reserved, free = Reserves.free(result.left, reserved), reserves = reserves,
+            reserved = reserved, free = Reserves.free(result.left, reserved), reserves = reserves, householdLeft = householdLeft,
             usualDay = rate, runOutDays = runOut, predictionReady = dayIndex >= Pace.MIN_DAYS && rate > 0,
             paceAlert = paceShown, leak = leakShown,
         )
