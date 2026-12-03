@@ -1,0 +1,35 @@
+name: Web tests
+
+# Runs every script in tests/web/ with plain Node (no install step, the tests have no dependencies).
+# Any test that fails makes this workflow fail. The Android core tests run in build.yml (./gradlew :core:test).
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run tests/web/*.test.mjs
+        run: |
+          shopt -s nullglob
+          files=(tests/web/*.test.mjs)
+          if [ ${#files[@]} -eq 0 ]; then echo "::error::No web tests found in tests/web/"; exit 1; fi
+          failed=0
+          for f in "${files[@]}"; do
+            echo "::group::node $f"
+            if node "$f"; then echo "PASS $f"; else echo "::error file=$f::FAILED"; failed=$((failed + 1)); fi
+            echo "::endgroup::"
+          done
+          echo "${#files[@]} test files, $failed failed"
+          [ "$failed" -eq 0 ]
