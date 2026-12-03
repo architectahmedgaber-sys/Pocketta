@@ -817,6 +817,18 @@ export function setAside() {
     .reduce((s, b) => s + C.monthlyShare(b.amount * rateOf(b.currency), b.frequency, b.everyN), 0) + (S().savingsPerMonth || 0) + (S().goals || []).reduce((a, g) => a + (g.monthly || 0), 0);
 }
 
+/** Money in all wallets just before `startEpoch`: what you started with, plus income, minus spending, of every earlier day.
+ *  Available starts from this (it can be less than zero), so it matches Everything I own. */
+export function cashBefore(startEpoch) {
+  let total = data.wallets.reduce((a, w) => a + w.opening * rateOf(w.currency), 0);
+  for (const t of data.txns) {
+    if (t.epochDay >= startEpoch) continue;
+    if (t.type === 'EXPENSE') total -= base(t);
+    else if (t.type === 'INCOME') total += base(t);
+  }
+  return total;
+}
+
 export function home(today = C.todayEpoch()) {
   const s = S();
   const cycle = C.cycleFor(today, s.cycleStart);
@@ -838,7 +850,7 @@ export function home(today = C.todayEpoch()) {
   const aside = setAside();
   const groceries = categoryNamed('Groceries', 'EXPENSE');
   const householdSpent = s.household > 0 && groceries ? sum(spending.filter((t) => !t.source && !t.exceptional && t.categoryId === groceries)) : 0;
-  const b = C.computeBudget({ cycle, today, incomeReceived: income, salaryExpected, setAside: aside, spentBeforeToday: spentBefore, spentToday, commitments, everydaySpent: everyday, household: s.household || 0, householdSpent, carryIn: (s.carries && s.carries[cycle.start]) || 0 });
+  const b = C.computeBudget({ cycle, today, incomeReceived: income, salaryExpected, setAside: aside, spentBeforeToday: spentBefore, spentToday, commitments, everydaySpent: everyday, household: s.household || 0, householdSpent, carryIn: cashBefore(cycle.start) });
   const perDay = {};
   for (const t of spending.filter((t) => !isFixed(t))) perDay[t.epochDay] = (perDay[t.epochDay] || 0) + base(t);
   const days = [];

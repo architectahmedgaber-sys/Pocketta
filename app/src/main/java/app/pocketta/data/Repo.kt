@@ -737,6 +737,17 @@ class Repo private constructor(private val app: Context) {
         return out.sortedBy { it.due }
     }
 
+    /** Money in all wallets just before [startEpoch]: what you started with, plus income, minus spending, of every earlier day. */
+    suspend fun cashBefore(p: Prefs, startEpoch: Long): Double {
+        var total = dao.wallets().sumOf { it.opening * p.rateOf(it.currency) }
+        for (t in dao.allTxns()) if (t.epochDay < startEpoch) when (t.type) {
+            TxType.EXPENSE -> total -= t.base
+            TxType.INCOME -> total += t.base
+            TxType.TRANSFER -> {}
+        }
+        return total
+    }
+
     suspend fun home(today: LocalDate = LocalDate.now()): HomeState {
         val p = prefs()
         val cycle = CycleMath.cycleFor(today, p.cycleStart)
@@ -763,7 +774,8 @@ class Repo private constructor(private val app: Context) {
                 cycle = cycle, today = today, incomeReceived = income, salaryExpected = salaryExpected, setAside = setAside,
                 spentBeforeToday = spentBefore, spentToday = spentToday, commitments = commitments, everydaySpent = everyday,
                 household = p.household, householdSpent = householdSpent,
-                carryIn = MonthEnd.carryIn(p.carries, cycle.start.toEpochDay()),
+                // Available starts from the money really in the account before this month (it can be less than zero), not from a typed carry.
+                carryIn = cashBefore(p, cycle.start.toEpochDay()),
             )
         )
         val streak = streakNow(p, today, result, cycle)
@@ -1298,9 +1310,10 @@ class Repo private constructor(private val app: Context) {
         if (p.savingsPerMonth > 0) setAsideItems += ExItem("Savings", null, p.savingsPerMonth)
         for (g in p.goals) if (g.monthly > 0) setAsideItems += ExItem(g.name, null, g.monthly)
 
+        val cashBeforeLine = cashBefore(p, start)
         val availableLines = listOf(
             ExLine("Income received this month", h.income, "Counts every income dated in this month", incomeCycle.sortedByDescending { it.epochDay }.map(::item)),
-            ExLine("Carried from last month", MonthEnd.carryIn(p.carries, start), "Left over from last month and added to this month's budget"),
+            ExLine("Money from before this month", cashBeforeLine, "What was in your account when this month began (it can be less than zero)"),
             ExLine("Salary still expected", h.salaryExpected, "Counted in the budget, but not in your account until it arrives"),
             ExLine("Set aside every month", -h.setAside, "Monthly share of yearly and quarterly bills, savings and goals", setAsideItems),
             ExLine("Spent so far this month", -b.spent, "Not counting bills paid from the set-aside money", spentCycle.sortedByDescending { it.epochDay }.map(::item)),
@@ -1319,20 +1332,16 @@ class Repo private constructor(private val app: Context) {
             ExLine("Gold at today's price", w.gold),
         ).filter { Math.abs(it.amount) >= 0.005 || it.bold }
 
-        val before = txns.filter { it.epochDay < start }
-        val cashBefore = opening + before.filter { it.type == TxType.INCOME }.sumOf { it.base } - before.filter { it.type == TxType.EXPENSE }.sumOf { it.base }
         val br = Explain.bridge(
             available = b.left, total = w.total, commitments = b.committed, setAside = h.setAside, salaryExpected = h.salaryExpected,
-            cashBeforeCycle = cashBefore, futureIncome = future.sumOf { it.base }, spreadSpent = spreadPaid.sumOf { it.base },
+            futureIncome = future.sumOf { it.base }, spreadSpent = spreadPaid.sumOf { it.base },
             piggy = w.piggyHeld, gold = w.gold,
-            carriedIn = MonthEnd.carryIn(p.carries, start),
         )
         val bridgeLines = br.lines.map { l ->
             when (l.label) {
                 "Income dated after today" -> ExLine(l.label, l.amount, "In the budget, not in your account until its date", future.map(::item))
                 "Spread bills already paid" -> ExLine(l.label, l.amount, "Taken from your account, not from this month's budget", spreadPaid.map(::item))
                 "Salary not received yet" -> ExLine(l.label, l.amount, "In the budget, not in your account yet")
-                "Carried from last month" -> ExLine(l.label, l.amount, "Already inside the money from before this month, so it is not counted twice")
                 "Bills and installments not paid yet" -> ExLine(l.label, l.amount, "Still in your account, already taken from the budget", commitItems)
                 "Set aside every month" -> ExLine(l.label, l.amount, "Still in your account, already taken from the budget", setAsideItems)
                 else -> ExLine(l.label, l.amount)
