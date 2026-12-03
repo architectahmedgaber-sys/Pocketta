@@ -58,7 +58,7 @@ const isoOk = (s) => {
 };
 /** {transactions: [...]} -> {items} or {error}. Anything off (type, amount, date, shape) is rejected. Items use iso date strings. */
 export function parseTransactions(args) {
-  const bad = (why) => ({ error: `مقدرتش أفهم الرد (${why})، راجع الرسالة` });
+  const bad = (why) => ({ error: `I could not understand the reply (${why}). Check the message` });
   const list = args && args.transactions;
   if (!Array.isArray(list)) return bad('no transactions');
   if (!list.length) return bad('empty');
@@ -81,12 +81,12 @@ export function parseTransactions(args) {
 
 /** Why a card (as the user may have edited it) cannot be saved, in Arabic, or null. The same rules as Android and the add sheet. */
 export function validate(p) {
-  if (!TYPES.includes(p.type)) return 'نوع المعاملة مش مظبوط';
-  if (!(typeof p.amount === 'number') || !Number.isFinite(p.amount) || p.amount <= 0 || p.amount > 1e9) return 'اكتب مبلغ أكبر من صفر';
-  if (p.type !== 'expense' && p.type !== 'income' && !(p.person || '').trim()) return 'اكتب اسم الشخص';
+  if (!TYPES.includes(p.type)) return 'The transaction type is not valid';
+  if (!(typeof p.amount === 'number') || !Number.isFinite(p.amount) || p.amount <= 0 || p.amount > 1e9) return 'Type an amount above zero';
+  if (p.type !== 'expense' && p.type !== 'income' && !(p.person || '').trim()) return 'Type the person\'s name';
   const loan = p.type === 'loan_received' || p.type === 'loan_given';
-  if (p.dueDate && !loan) return 'تاريخ السداد للسلف بس';
-  if (p.dueDate && p.dueDate < p.date) return 'تاريخ السداد قبل تاريخ المعاملة';
+  if (p.dueDate && !loan) return 'A pay-back date is only for loans';
+  if (p.dueDate && p.dueDate < p.date) return 'The pay-back date is before the transaction date';
   return null;
 }
 

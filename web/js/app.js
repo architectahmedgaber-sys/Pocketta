@@ -11,7 +11,7 @@ import * as X from './extras.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = '1.38.0'; // overwritten from version.txt at publish time (pages.yml)
+const VERSION = '1.39.1'; // overwritten from version.txt at publish time (pages.yml)
 
 const ICON = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -1089,7 +1089,7 @@ function spend() {
     <button class="btn text" data-act="open" data-r="searchPage">Search</button>
     <button class="btn text" data-act="open" data-r="reportPage">Report ›</button>
     ${spent > 0 ? `<button class="btn text" data-act="share-month">Share</button>` : ''}</div>
-    ${monthSummary(cycle, spent, income)}
+    ${monthSummary(cycle, exp.filter((t) => !['BILL', 'INSTALLMENT', 'CIRCLE', 'LOAN'].includes(t.source)).reduce((a, t) => a + R.base(t), 0), income)}
     ${saved > 0 ? card(label('Put in piggy bank') + `<div class="big piggy-t">🐷 ${money(saved)}</div><div class="small">Counted against what is left, but not as everyday spending.</div>`) : ''}`;
   if (perList.length) {
     ui.spendOpen = ui.spendOpen || {};
@@ -2456,7 +2456,7 @@ const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 const usd = (v) => (v < 0.01 ? v.toFixed(5) : v.toFixed(3));
 
 function chatBubble([role, text]) {
-  return `<div class="bubble-row ${role === 'me' ? 'me' : ''}"><div class="bubble ${role}">${role === 'done' && !text.startsWith('🧠') ? '✓ ' : ''}${esc(text)}</div></div>`;
+  return `<div class="bubble-row ${role === 'me' ? 'me' : ''}"><div class="bubble ${role}">${role === 'done' && !text.startsWith('🧠') ? '<span>✓</span> ' : ''}<span>${esc(text)}</span></div></div>`;
 }
 
 /** One editable card for a money event Miqrish understood. */
@@ -2492,13 +2492,13 @@ function aiSettingsHtml() {
   const key = AI.cfg.key();
   return `<main class="page" id="aiset">` +
     card(has && !ch.replacing
-      ? label('المساعد شغّال') + `<div class="mid">المفتاح المحفوظ: ${esc('••••••••' + key.slice(-4))}</div><div class="small">محفوظ على المتصفح ده بس. مش بيتنقل مع النسخة الاحتياطية ولا المزامنة.</div><div class="btns"><button class="btn filled" data-act="ai-replace">استبدال</button><button class="btn tonal" data-act="ai-remove">حذف</button></div>`
-      : label('إعداد مساعد الذكاء الاصطناعي') +
-        `<div>اكتب أي حاجة بالعامية، ومقرش يفهمها ويطلعلك كروت تراجعها وتأكدها قبل ما تتسجل.</div><div class="small">كل واحد بيستخدم مفتاح Anthropic بتاعه هو، والتكلفة سنتات في الشهر (الموديل الصغير بس). اعمل مفتاح جديد مخصوص، وحدد له حد صرف شهري صغير (مثلاً ٥ دولار) من إعدادات Anthropic. الجزء ده بيحصل على console.anthropic.com.</div>` +
-        field('key', 'المفتاح (sk-ant-...)', '', { type: 'password' }) +
-        `<div class="btns"><button class="btn filled" data-act="ai-save" ${ch.testing ? 'disabled' : ''}>اختبار</button>${has ? `<button class="btn text" data-act="ai-cancel-replace">إلغاء</button>` : ''}</div>` +
-        `<div class="small">المفتاح بيتحفظ بعد ما الاختبار ينجح. الاختبار بيبعت طلب صغير جداً لـ api.anthropic.com بس. ماتبعتش المفتاح لأي حد.${ch.msg ? '' : ''}</div>${ch.msg ? `<div class="small bad-t">${esc(ch.msg)}</div>` : ''}`) +
-    (has ? card(label('Cost') + `<div class="small">هذا الشهر: حوالي $${usd(AI.monthCost())} (${AI.monthRequests()} طلب). تقدير على سعر $0.1 لكل مليون توكن دخل و $0.5 لكل مليون توكن خرج.</div><div class="small">الموديل: claude-haiku-5-5 (ثابت).</div>`) +
+      ? label('Assistant is on') + `<div class="mid"><span>Saved key:</span> <bdi>${esc('••••••••' + key.slice(-4))}</bdi></div><div class="small">Stored on this browser only. It is not part of backups or sync.</div><div class="btns"><button class="btn filled" data-act="ai-replace">Replace</button><button class="btn tonal" data-act="ai-remove">Remove</button></div>`
+      : label('Set up the AI assistant') +
+        `<div>Write anything in your own words and Miqrish turns it into cards you review and confirm before anything is saved.</div><div class="small">Everyone uses their own Anthropic key. It costs cents a month (small model only). Make a new key just for this and set a small monthly spending limit (for example $5) in your Anthropic settings, at console.anthropic.com.</div>` +
+        field('key', 'Key (sk-ant-...)', '', { type: 'password' }) +
+        `<div class="btns"><button class="btn filled" data-act="ai-save" ${ch.testing ? 'disabled' : ''}>Test</button>${has ? `<button class="btn text" data-act="ai-cancel-replace">Cancel</button>` : ''}</div>` +
+        `<div class="small">The key is saved after the test passes. The test sends one tiny request to api.anthropic.com only. Never share your key with anyone.${ch.msg ? '' : ''}</div>${ch.msg ? `<div class="small bad-t">${esc(ch.msg)}</div>` : ''}`) +
+    (has ? card(label('Cost') + `<div class="small">This month: about $${usd(AI.monthCost())} (${AI.monthRequests()} requests). Estimated at $0.1 per million input tokens and $0.5 per million output tokens.</div><div class="small">Model: claude-haiku-5-5 (fixed).</div>`) +
       card(label('Friday summary') + `<label class="switch-row"><span>Let Miqrish write my Friday summary (uses a little of your key's balance)</span><input type="checkbox" data-act="toggle-weekly" ${R.S().weeklyAiOn !== false ? 'checked' : ''}></label>`) : '') +
     card(label('What Miqrish learned about you') + (notes.length
       ? notes.map((n, i) => `<div class="row-flex"><div class="grow"><div>${esc(n.t)}</div>${n.d ? `<div class="small">${esc(C.fmtDay(n.d))}, ${C.ymd(n.d).y}</div>` : ''}</div><button class="btn text" data-act="note-edit" data-i="${i}">Edit</button><button class="btn text" data-act="note-del" data-i="${i}">Delete</button></div>`).join('')
@@ -2516,7 +2516,7 @@ function assistantPage() {
   const quick = !ch.busy && !ch.draft && !ch.review ? `<div class="qchips">${QUICK_REPLIES.map((q) => `<button type="button" class="chip" data-act="ai-quick" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : '';
   return bar + `<main class="page chatpage"><div id="chat">${intro}${ch.bubbles.map(chatBubble).join('')}${ch.review ? `<div class="rv">${reviewHtml(ch.review)}</div>` : ''}${ch.busy && !ch.review ? '<div class="small">…</div>' : ''}</div>
     ${ch.voice ? `<div class="small">${esc(ch.voice)}</div>` : ''}
-    <div class="chatbar">${quick}${ch.smart ? `<div class="small">تفكير أعمق (سونيت) للرسالة الجاية بس. أغلى حوالي ١٥ مرة من الرد العادي.</div>` : ''}<div class="chatrow"><button class="icon-btn" data-act="ai-photo" data-cam="1" aria-label="Camera" ${ch.busy ? 'disabled' : ''}>📷</button><button class="icon-btn" data-act="ai-photo" aria-label="Photo" ${ch.busy ? 'disabled' : ''}>🖼</button><button class="icon-btn" data-act="ai-smart" aria-label="Think deeper" ${ch.busy ? 'disabled' : ''}>${ch.smart ? '🧠' : '💡'}</button>${SpeechRec ? `<button class="icon-btn" data-act="ai-mic" aria-label="${esc(tr('Speak'))}" ${ch.busy ? 'disabled' : ''}>${MIC_SVG}</button>` : ''}<input id="ai-in" placeholder="Write to Miqrish" value="${esc(ch.draft)}" autocomplete="off"><button class="btn filled" data-act="ai-send" ${ch.busy ? 'disabled' : ''}>Send</button></div></div></main>`;
+    <div class="chatbar">${quick}${ch.smart ? `<div class="small">Deeper thinking (Sonnet) for the next message only. About 15 times the cost of a normal reply.</div>` : ''}<div class="chatrow"><button class="icon-btn" data-act="ai-photo" data-cam="1" aria-label="Camera" ${ch.busy ? 'disabled' : ''}>📷</button><button class="icon-btn" data-act="ai-photo" aria-label="Photo" ${ch.busy ? 'disabled' : ''}>🖼</button><button class="icon-btn" data-act="ai-smart" aria-label="Think deeper" ${ch.busy ? 'disabled' : ''}>${ch.smart ? '🧠' : '💡'}</button>${SpeechRec ? `<button class="icon-btn" data-act="ai-mic" aria-label="${esc(tr('Speak'))}" ${ch.busy ? 'disabled' : ''}>${MIC_SVG}</button>` : ''}<input id="ai-in" placeholder="Write to Miqrish" value="${esc(ch.draft)}" autocomplete="off"><button class="btn filled" data-act="ai-send" ${ch.busy ? 'disabled' : ''}>Send</button></div></div></main>`;
 }
 function aiSession() {
   const ch = ui.chat;
@@ -2535,14 +2535,14 @@ async function aiSend(text, image = null) {
   if ((!text && !image) || ch.busy) return;
   const smart = !!ch.smart;
   ch.draft = ''; ch.voice = ''; ch.smart = false;
-  ch.bubbles.push(['me', `${image ? '🧾 ' : ''}${smart ? '🧠 ' : ''}${text || 'صورة فاتورة'}`]);
+  ch.bubbles.push(['me', `${image ? '🧾 ' : ''}${smart ? '🧠 ' : ''}${text || 'Receipt photo'}`]);
   ch.busy = true;
   render();
   try {
-    await aiSession().send(text, { image, smart, onCost: (c) => { if (smart || image) ch.bubbles.push(['cost', `تكلفة الرد ده حوالي $${usd(c)}${smart ? ' (تفكير أعمق)' : ''}`]); } });
+    await aiSession().send(text, { image, smart, onCost: (c) => { if (smart || image) ch.bubbles.push(['cost', `This reply cost about $${usd(c)}${smart ? ' (deeper thinking)' : ''}`]); } });
   }
   catch (e) {
-    ch.bubbles.push(['error', e instanceof AI.AiError ? e.friendly() : e instanceof AI.WrongModelError ? 'الرد جه من موديل غير المتوقع فاتجاهلته. مفيش حاجة اتسجلت.' : AI.OFFLINE]);
+    ch.bubbles.push(['error', e instanceof AI.AiError ? e.friendly() : e instanceof AI.WrongModelError ? 'The reply came from an unexpected model, so I ignored it. Nothing was saved.' : AI.OFFLINE]);
   }
   ch.busy = false;
   render();
@@ -2556,7 +2556,7 @@ function aiPhoto(camera) {
   inp.onchange = async () => {
     const f = inp.files && inp.files[0];
     if (!f) return;
-    try { aiSend(undefined, await AI.encodePhoto(f)); } catch { ch.voice = 'مقدرتش أقرا الصورة. جرّب صورة تانية.'; render(); }
+    try { aiSend(undefined, await AI.encodePhoto(f)); } catch { ch.voice = 'I could not read the photo. Try another one.'; render(); }
   };
   inp.click();
 }
@@ -2648,20 +2648,25 @@ function explainPage() {
   const line = (x) => {
     const items = x.items || [];
     const rows = items.map((i) => {
-      const date = i.day == null ? '' : ` · ${esc(C.fmtDay(i.day))}`;
-      const val = `${i.direction > 0 ? '+' : i.direction < 0 ? '−' : ''}${money(i.amount)} ${esc(cur)}`;
-      const row = `<div class="pline"><span>${esc(i.title)}${date}${i.id ? ' · Edit' : ''}</span><span class="b">${val}</span></div>`;
-      return i.id ? `<button class="plain wide tap" data-act="edit-txn" data-id="${i.id}">${row}</button>` : row;
+      const date = i.day == null ? '' : `<div class="small">${esc(C.fmtDay(i.day))}</div>`;
+      const v = i.direction === 0 ? i.amount : i.amount * i.direction;
+      const val = `${i.direction === 0 ? '' : v > 0.004 ? '+' : v < -0.004 ? '−' : ''}${money(Math.abs(v))} ${esc(cur)}`;
+      const cls = i.direction === 0 ? '' : v > 0.004 ? 'good-t' : v < -0.004 ? 'bad-t' : '';
+      const can = !!(i.id || i.destination);
+      const attrs = i.id ? `data-act="edit-txn" data-id="${i.id}"` : i.destination ? `data-act="open" data-r="${i.destination === 'commit' ? 'commit' : i.destination === 'goals' ? 'goalsPage' : 'income'}"` : '';
+      const inner = `<div class="grow"><div>${esc(i.title)}</div>${date}</div><b class="${cls}"><bdi dir="ltr">${val}</bdi></b>${can ? '<span class="epill">Edit</span>' : ''}`;
+      return can ? `<button class="eitem tap" ${attrs}>${inner}</button>` : `<div class="eitem">${inner}</div>`;
     }).join('');
-    const summary = `<div class="pline"><span>${esc(x.title)}${items.length ? ' ▸' : ''}</span><span class="b">${x.amount >= 0 ? '+' : '−'}${money(Math.abs(x.amount))} ${esc(cur)}</span></div>`;
+    const sign = x.amount > 0.004 ? '+' : x.amount < -0.004 ? '−' : '';
+    const summary = `<div class="eline"><span class="grow"><span>${esc(x.title)}</span>${items.length ? ' ▸' : ''}</span><b><bdi dir="ltr">${x.bold ? '' : sign}${money(Math.abs(x.amount))} ${esc(cur)}</bdi></b></div>`;
     return items.length ? `<details class="line"><summary>${summary}</summary><div class="inset">${rows}</div></details>` : summary;
   };
   const section = (title, total, lines, note) => card(`${label(title)}<div class="big-n">${money(total)} ${esc(cur)}</div><div class="small">${note}</div><div class="gap8"></div>${lines.map(line).join('')}`);
   return topbar('Where the balance comes from') + `<main class="page">
-    <div class="small">Open a line to see its entries. Tap an income or expense to correct that record.</div>
+    <div class="small">Open a line to see its entries. Tap an entry to edit it.</div>
     ${section('Available', e.available, e.availableLines, 'What remains for this month after spending, commitments and money set aside.')}
     ${section('Everything I own', e.mine, e.mineLines, 'Your account, piggy bank and gold. Balance corrections are separate from income and spending.')}
-    <button class="btn tonal wide" data-act="edit-balance">Correct my real balance</button>
+    <button class="btn filled wide" data-act="edit-balance">Correct my real balance</button>
   </main>`;
 }
 
@@ -3164,7 +3169,7 @@ const actions = {
     // The key is saved only after a tiny test request passes, so a wrong key is explained here and not in the middle of a chat.
     ch.testing = true; ch.msg = ''; render();
     try { await AI.testKey(key); AI.cfg.setKey(key); ch.settings = false; ch.replacing = false; ch.session = null; }
-    catch (e) { ch.msg = e instanceof AI.AiError ? e.friendly() : e instanceof AI.WrongModelError ? 'الرد جه من موديل غير المتوقع فاتجاهلته. المفتاح ما اتحفظش.' : AI.OFFLINE; }
+    catch (e) { ch.msg = e instanceof AI.AiError ? e.friendly() : e instanceof AI.WrongModelError ? 'The reply came from an unexpected model, so I ignored it. The key was not saved.' : AI.OFFLINE; }
     ch.testing = false; render();
   },
   'ai-replace': () => { ui.chat.replacing = true; ui.chat.msg = ''; render(); },

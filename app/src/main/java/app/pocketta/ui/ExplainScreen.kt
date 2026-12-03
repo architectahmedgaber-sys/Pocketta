@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -158,11 +159,11 @@ private fun LogLine(l: ExLine, nav: Nav, highlight: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     val has = l.items.isNotEmpty()
     val bg = if (highlight) Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x33F2B600)) else Modifier
-    Column(Modifier.fillMaxWidth().then(bg).then(if (has) Modifier.clickable { open = !open } else Modifier).padding(vertical = 6.dp, horizontal = if (highlight) 8.dp else 0.dp)) {
+    Column(Modifier.fillMaxWidth().then(bg).then(if (has) Modifier.clickable { open = !open } else Modifier).padding(vertical = 10.dp, horizontal = if (highlight) 8.dp else 0.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text((if (has) (if (open) "▾ " else "▸ ") else "") + tr(l.label), fontWeight = if (l.bold) FontWeight.Medium else FontWeight.Normal)
-                if (l.note.isNotEmpty()) Text(l.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text((if (has) (if (open) "▾ " else "▸ ") else "") + tr(l.label), style = MaterialTheme.typography.bodyLarge, fontWeight = if (l.bold) FontWeight.Medium else FontWeight.Normal)
+                if (l.note.isNotEmpty()) Text(tr(l.note), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             val c = if (l.bold) Color.Unspecified else if (l.amount > 0.004) Good else if (l.amount < -0.004) MaterialTheme.colorScheme.error else Color.Unspecified
             Text(if (l.bold) two(l.amount) else signed(l.amount), color = c, fontWeight = FontWeight.Medium)
@@ -175,18 +176,29 @@ private fun LogLine(l: ExLine, nav: Nav, highlight: Boolean = false) {
 @Composable
 private fun ItemRow(i: ExItem, nav: Nav) {
     val canOpen = i.transactionId != null || i.destination != null
+    val open: () -> Unit = {
+        when {
+            i.transactionId != null -> nav.open(Route.Add(txnId = i.transactionId))
+            i.destination == "commitments" -> nav.tab(Route.Commit)
+            i.destination == "income" -> nav.open(Route.Income)
+            i.destination == "goals" -> nav.open(Route.Goals)
+        }
+    }
+    // A big, clear row: a 56dp touch target with the name and date on the left, the amount, and an "Edit" button when it can be changed.
     Row(
-        Modifier.padding(start = 16.dp, top = 3.dp).then(if (canOpen) Modifier.clickable {
-            when {
-                i.transactionId != null -> i.transactionId?.let { nav.open(Route.Add(txnId = it)) }
-                i.destination == "commitments" -> nav.tab(Route.Commit)
-                i.destination == "income" -> nav.open(Route.Income)
-                i.destination == "goals" -> nav.open(Route.Goals)
-            }
-        } else Modifier).padding(vertical = 4.dp),
+        Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+            .then(if (canOpen) Modifier.clickable(onClick = open) else Modifier)
+            .heightIn(min = 56.dp).padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(tr(i.title) + (i.date?.let { " · " + it.dayOfMonth + "/" + it.monthValue } ?: "") + if (canOpen) " · Edit" else "", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(if (i.direction == 0) two(i.amount) else signed(i.amount * i.direction), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f)) {
+            Text(tr(i.title), style = MaterialTheme.typography.bodyLarge)
+            i.date?.let { Text(it.dayOfMonth.toString() + "/" + it.monthValue, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        val v = i.amount * i.direction
+        val c = if (i.direction == 0) Color.Unspecified else if (v > 0.004) Good else if (v < -0.004) MaterialTheme.colorScheme.error else Color.Unspecified
+        Text(if (i.direction == 0) two(i.amount) else signed(i.amount * i.direction), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = c)
+        if (canOpen) androidx.compose.material3.FilledTonalButton(onClick = open, contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp)) { Text("Edit") }
     }
 }

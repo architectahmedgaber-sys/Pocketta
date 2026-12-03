@@ -547,3 +547,11 @@ p { margin: 0; }
 .opt-toggle { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--outline-v); cursor: pointer; }
 .big-input { font-size: 22px !important; }
 .card:not(.hero) .hero-n { color: var(--primary); }
+
+/* Balance explanation: large, clear rows and an Edit button on every entry that can be changed. */
+.eline { display: flex; align-items: center; gap: 12px; min-height: 52px; font-size: 1.02rem; padding: 6px 0; cursor: pointer; }
+details.line > summary { list-style: none; }
+details.line > summary::-webkit-details-marker { display: none; }
+.eitem { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; margin-top: 6px; padding: 8px 8px 8px 14px; border: 0; border-radius: 14px; background: var(--variant); color: inherit; font: inherit; text-align: start; }
+.eitem b { white-space: nowrap; }
+.epill { min-width: 56px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: 20px; padding: 0 14px; background: var(--primary); color: var(--on-primary, #fff); font-weight: 600; }

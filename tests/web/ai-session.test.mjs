@@ -56,7 +56,7 @@ assert.equal(R.data.txns.length, before + 1, 'saved once, after confirm');
 const saved = R.data.txns.at(-1);
 assert.equal(saved.amount, 75.5, 'the edited amount, not the 60 from the model');
 assert.equal(saved.type, 'EXPENSE');
-assert.ok(shown.some(([r, t]) => r === 'done' && t.includes('اتسجل')));
+assert.ok(shown.some(([r, t]) => r === 'done' && t.startsWith('Saved ')));
 assert.deepEqual(shown.at(-1), ['ai', 'تمام']);
 // the result sent back to the model tells it what was saved
 assert.ok(sent[1].body.messages.at(-1).content[0].content.startsWith('Saved 1'));
@@ -121,7 +121,7 @@ const requests = AI.monthRequests();
 script = [answer([{ type: 'text', text: 'hi' }], { model: 'claude-sonnet-5-5' })];
 await assert.rejects(() => make(async () => null).send('x'), (e) => e instanceof AI.WrongModelError);
 assert.equal(AI.monthRequests(), requests + 1);
-for (const [code, word] of [[401, 'المفتاح'], [429, 'طلبات'], [500, 'مشغولة'], [400, 'الرصيد']]) {
+for (const [code, word] of [[401, 'key is not accepted'], [429, 'Too many requests'], [500, 'busy'], [400, 'balance']]) {
   script = [{ status: code }];
   await assert.rejects(() => make(async () => null).send('x'), (e) => e instanceof AI.AiError && e.friendly().includes(word) && !e.friendly().includes('sk-ant'));
 }
