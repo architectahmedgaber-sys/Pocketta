@@ -86,14 +86,14 @@ export class AiError extends Error {
   constructor(code) { super(`AI request failed (${code})`); this.code = code; }
   friendly() {
     const c = this.code;
-    if (c === 401 || c === 403) return 'المفتاح مش مقبول. اتأكد إنك نسخته كله وإنه لسه شغّال.';
-    if (c === 400) return 'الطلب اتّرفض. غالباً الرصيد في حسابك على Anthropic خلص أو المفتاح لسه مش مفعّل.';
-    if (c === 429) return 'طلبات كتير أو وصلت للحد الشهري اللي حطّيته. جرّب بعد شوية.';
-    if (c >= 500 && c < 600) return 'خدمة Anthropic مشغولة دلوقتي. جرّب تاني بعد شوية.';
-    return `مقدرتش أوصل للمساعد (كود ${c}).`;
+    if (c === 401 || c === 403) return 'The key is not accepted. Check that you copied all of it and that it still works.';
+    if (c === 400) return 'The request was refused. Most likely your Anthropic balance ran out or the key is not active yet.';
+    if (c === 429) return 'Too many requests, or you reached the monthly limit you set. Try again in a little while.';
+    if (c >= 500 && c < 600) return 'Anthropic is busy right now. Try again in a little while.';
+    return `I could not reach the assistant (code ${c}).`;
   }
 }
-export const OFFLINE = 'مفيش إنترنت أو الاتصال ضعيف. جرّب تاني.';
+export const OFFLINE = 'No internet, or the connection is weak. Try again.';
 export class WrongModelError extends Error { constructor(got) { super(`Answer from model '${got}' was discarded`); this.got = got; } }
 
 const API = 'https://api.anthropic.com/v1/messages';
@@ -202,7 +202,7 @@ export function loanFor(p) {
 export function problem(p) {
   const v = M.validate(p);
   if (v) return v;
-  if ((p.type === 'loan_repaid_given' || p.type === 'loan_repaid_received') && !loanFor(p)) return `مفيش سلفة مفتوحة مع ${p.person} علشان تتسدّد. سجّلها الأول أو غيّر النوع.`;
+  if ((p.type === 'loan_repaid_given' || p.type === 'loan_repaid_received') && !loanFor(p)) return `There is no open loan with ${p.person} to repay. Record it first or change the type.`;
   return null;
 }
 function saveProposal(p) {
@@ -325,12 +325,12 @@ export function createSession({ review, confirm, show }) {
     if (parsed.error) return `Not valid (${parsed.error}). Every transaction needs type, amount_egp and date (YYYY-MM-DD). Fix it and call again, or ask the user.`;
     const now = Date.now();
     const recent = R.data.txns.filter((x) => now - x.createdAt <= M.DUPLICATE_WINDOW_MS && (x.type === 'EXPENSE' || x.type === 'INCOME')).map((x) => ({ type: x.type.toLowerCase(), amount: R.base(x), note: x.note, createdAt: x.createdAt }));
-    const warnings = parsed.items.map((p) => { const d = M.duplicateOf(p, recent, now); return d ? `شبه مصروف سجلته من شوية (${d.note || 'نفس المبلغ'}). تأكد إنه مش تكرار.` : null; });
+    const warnings = parsed.items.map((p) => { const d = M.duplicateOf(p, recent, now); return d ? `Looks like something you saved a moment ago (${d.note || 'same amount'}). Make sure it is not a duplicate.` : null; });
     const final = await review(parsed.items, warnings);
     if (!final) return 'The user cancelled. Nothing was saved.';
     try {
       const n = saveAll(final);
-      show('done', `اتسجل ${n}`);
+      show('done', `Saved ${n}`);
       return `Saved ${n}: ${final.map((p) => `${p.type} ${money(p.amount)} ${p.person || p.note}`.trim()).join('; ')}`;
     } catch (e) { return `Could not save: ${e.message || 'error'}`; }
   };

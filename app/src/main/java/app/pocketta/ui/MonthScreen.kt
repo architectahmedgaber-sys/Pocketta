@@ -167,7 +167,7 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 val reservedNow = homeState?.reserved ?: 0.0
                 val freeNow = homeState?.free ?: 0.0
                 val layerRows = listOf(
-                    Triple("Actual spending", spent, MaterialTheme.colorScheme.primary),
+                    Triple("Actual spending", expenses.filter { it.source != Source.BILL && it.source != Source.INSTALLMENT && it.source != Source.CIRCLE && it.source != Source.LOAN }.sumOf { it.base }, MaterialTheme.colorScheme.primary),
                     Triple("Fixed commitments", commitTotal, InfoBlue),
                 ) + (if (homeState != null) listOf(Triple("Reserved", reservedNow, Reserved), Triple("Free", freeNow, MaterialTheme.colorScheme.outlineVariant)) else emptyList())
                 val layerTotal = layerRows.sumOf { it.second.coerceAtLeast(0.0) }

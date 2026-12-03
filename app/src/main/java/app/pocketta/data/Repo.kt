@@ -1313,7 +1313,7 @@ class Repo private constructor(private val app: Context) {
         val adjustments = p.reconciles.filter { it.kind == Reconcile.ADJUST }
         val correctionTotal = adjustments.sumOf { it.amount }
         val opening = openingAfterCorrections - correctionTotal
-        val beforeCycleItems = listOf(ExItem("Starting balance before corrections", null, opening, direction = if (opening >= 0) 1 else -1)) +
+        val beforeCycleItems = listOf(ExItem("Starting balance (older corrections are inside it)", null, opening, direction = 1)) +
             beforeCycle.sortedByDescending { it.epochDay }.map(::item)
         val commitItems = upcoming(p, h.cycle.nextStart.plusDays(35)).filter { !it.incoming && !it.spread && it.due.isBefore(h.cycle.nextStart) }
             .map { ExItem(it.title, it.due, it.amount, direction = -1, destination = "commitments") }
@@ -1328,7 +1328,7 @@ class Repo private constructor(private val app: Context) {
         val cashBeforeLine = cashBefore(p, start)
         val availableLines = listOf(
             ExLine("Income received this month", h.income, "Counts every income dated in this month", incomeCycle.sortedByDescending { it.epochDay }.map(::item)),
-            ExLine("Money from before this month", cashBeforeLine - correctionTotal, "Opening balances before corrections, plus earlier income and spending", beforeCycleItems),
+            ExLine("Money from before this month", cashBeforeLine - correctionTotal, "The starting balance plus earlier income and spending", beforeCycleItems),
             ExLine("Balance corrections", correctionTotal, "Saved separately; not counted as income or spending", adjustments.map {
                 ExItem(it.note.ifBlank { "Balance correction" }, LocalDate.ofEpochDay(it.day), Math.abs(it.amount), direction = if (it.amount >= 0) 1 else -1)
             }),
