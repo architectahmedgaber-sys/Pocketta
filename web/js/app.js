@@ -2970,7 +2970,9 @@ function onboarding() {
     ${numField('salaryDay', 'Salary day of the month', 1, { int: true })}
     <div class="small">Your month starts on the salary day.</div>
     <button class="btn filled wide" data-act="start">Start</button>
-    <div class="small">You can change all of this later in More.</div></main>`;
+    <div class="small">You can change all of this later in More.</div>
+    <div class="card pad-t"><div class="small">Already use Pocketta? Bring your data back from your Google account.</div>
+      <button class="btn outline google" data-act="sync-in"><span class="gdot"></span>Sign in with Google</button></div></main>`;
 }
 
 function lockScreen() {
@@ -3551,8 +3553,15 @@ R.onChange(() => { if (cur().r !== 'add') render(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // A new version installs in the background; when it takes over, say so and offer the update.
     const had = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { ui.updateReady = true; if (!ui.locked) render(); toast('A new version is ready. Tap Update on Today.', 6000); } });
-    navigator.serviceWorker.register('./sw.js').then((reg) => {
+    // A new version took over: reload quietly when nothing is being typed (no sheet open, not on the Add page), so an installed copy that stays open is never old. Otherwise offer the Update button.
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!had || reloaded) return;
+      const busy = document.querySelector('.scrim') || cur().r === 'add' || ui.locked || ui.chat.busy;
+      if (!busy) { reloaded = true; location.reload(); return; }
+      ui.updateReady = true; if (!ui.locked) render(); toast('A new version is ready. Tap Update on Today.', 6000);
+    });
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
       const check = () => reg.update().catch(() => {});
       check();
       document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });

@@ -3,6 +3,7 @@
 import { DICT, MONTHS, DAYS, RULES } from './ar-dict.js';
 
 const EXTRA = {
+  "Already use Pocketta? Bring your data back from your Google account.": "عندك Pocketta قبل كده؟ رجّع بياناتك من حساب جوجل.",
   // 1.35: spending path, matching a balance, suggestions (same words as ArabicWords135.kt)
   "Spending path": "مسار الصرف",
   "Everyday spending so far against earlier months, as a range": "صرفك العادي لحد دلوقتي مقارنة بشهورك اللي فاتت، كنطاق",
