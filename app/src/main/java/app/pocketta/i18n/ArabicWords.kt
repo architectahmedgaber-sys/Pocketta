@@ -1106,6 +1106,7 @@ object ArabicWords {
         "Money in my account" to "فلوسي في الحساب",
         "In my piggy bank" to "في الحصّالة",
         "Gold at today's price" to "الدهب بسعر النهارده",
+        "What was in your account when this month began (it can be less than zero)" to "اللي كان في حسابك أول الشهر (ممكن يكون أقل من صفر)",
         "Money from before this month" to "فلوس من قبل الشهر ده",
         "Income dated after today" to "دخل تاريخه بعد النهارده",
         "Spread bills already paid" to "فواتير موزّعة اتدفعت",
