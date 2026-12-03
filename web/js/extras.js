@@ -295,3 +295,139 @@ export function weekdayDistribution(perDay, today) {
   const order = [0, 1, 2, 3, 4, 5, 6].sort((a, b) => totals[b] - totals[a]);
   return { totals, shares: totals.map((v) => v / sum), top: order[0], second: order[1] };
 }
+
+// ================= 1.35: spending path, matching a balance, suggestions (port of Trajectory.kt, Reconcile.kt, Suggestions.kt) =================
+
+export const TRAJ_MIN_CYCLES = 3;
+export const TRAJ_TRIM_FROM = 6;
+
+/** Running total of everyday spending, one value per day of the month (index 0 = day 1). upTo stops the line. perDay: { epochDay: money }. */
+export function trajCumulative(startDay, length, perDay, upTo = Infinity) {
+  let sum = 0;
+  const out = [];
+  for (let i = 0; i < length; i++) {
+    const d = startDay + i;
+    if (d > upTo) break;
+    sum += perDay[d] || 0;
+    out.push(sum);
+  }
+  return out;
+}
+const trajAt = (cum, dayIndex) => (cum.length ? cum[Math.min(Math.max(dayIndex, 1) - 1, cum.length - 1)] : 0);
+function percentile(sorted, q) {
+  if (sorted.length === 1) return sorted[0];
+  const pos = q * (sorted.length - 1), lo = Math.floor(pos), hi = Math.min(lo + 1, sorted.length - 1);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+/** Lowest and highest, or (6 months or more) the 10th and 90th place. */
+export function trajRange(values) {
+  const s = [...values].sort((a, b) => a - b);
+  return s.length >= TRAJ_TRIM_FROM ? { low: percentile(s, 0.10), high: percentile(s, 0.90) } : { low: s[0], high: s[s.length - 1] };
+}
+/** A month counts as full when it is over, and the first record is not later than 3 days after it began. c: { startDay, length, perDay }. */
+export const trajIsFull = (c, firstRecordDay, today) => firstRecordDay != null && c.startDay + c.length <= today && firstRecordDay <= c.startDay + 3;
+/** past: full earlier months, oldest first. Same result shape as Trajectory.Result in Kotlin. */
+export function trajCompute(cycleStart, cycleLength, today, thisPerDay, past) {
+  const dayIndex = Math.min(Math.max(today - cycleStart + 1, 1), Math.max(cycleLength, 1));
+  const mine = trajCumulative(cycleStart, cycleLength, thisPerDay, today);
+  const spent = mine.length ? mine[mine.length - 1] : 0;
+  const cums = past.map((c) => trajCumulative(c.startDay, c.length, c.perDay));
+  const last = cums.length ? cums[cums.length - 1] : null;
+  if (past.length < TRAJ_MIN_CYCLES) {
+    return { enough: false, fullCycles: past.length, needed: TRAJ_MIN_CYCLES, dayIndex, spent, now: null, position: null, band: null, lastCycle: last, thisCycle: mine, further: null, endTotal: null };
+  }
+  const now = trajRange(cums.map((c) => trajAt(c, dayIndex)));
+  const position = spent < now.low - 0.005 ? 'BELOW' : spent > now.high + 0.005 ? 'ABOVE' : 'INSIDE';
+  const band = Array.from({ length: cycleLength }, (_, i) => trajRange(cums.map((c) => trajAt(c, i + 1))));
+  const remaining = cums.map((c) => Math.max((c.length ? c[c.length - 1] : 0) - trajAt(c, dayIndex), 0));
+  const further = trajRange(remaining);
+  return { enough: true, fullCycles: past.length, needed: TRAJ_MIN_CYCLES, dayIndex, spent, now, position, band, lastCycle: last, thisCycle: mine, further, endTotal: { low: spent + further.low, high: spent + further.high } };
+}
+
+// ---- Matching a wallet ----
+export const reconDiff = (actual, app) => actual - app;
+export const reconMatched = (diff) => Math.abs(diff) < 0.005;
+export const reconLastDay = (list, walletId) => { const d = list.filter((e) => e.walletId === walletId).map((e) => e.day); return d.length ? Math.max(...d) : null; };
+export const reconAdd = (list, e, max = 200) => [...list, e].slice(-max);
+/** Records to tick: from the last match day (included) until today, newest first. Without a last match, the last fallbackDays days. */
+export function reconSince(items, lastDay, today, dayOf, fallbackDays = 30, limit = 60) {
+  const from = lastDay ?? today - fallbackDays;
+  return items.filter((x) => dayOf(x) >= from && dayOf(x) <= today).sort((a, b) => dayOf(b) - dayOf(a)).slice(0, limit);
+}
+export const reconSuggestedType = (diff) => (diff < 0 ? 'EXPENSE' : 'INCOME');
+
+// ---- Repeating spending ----
+const TEXT_KEY_RE = /[ً-ْٰـ]/g;
+export const textKey = (s) => String(s).trim().replace(TEXT_KEY_RE, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').toLowerCase().replace(/\s+/g, ' ');
+const SAME_AMOUNT = 0.15, WINDOW_DAYS = 400, MIN_TIMES = 3;
+const median = (v) => { const s = [...v].sort((a, b) => a - b); return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2; };
+function sameName(a, b) {
+  const x = textKey(a), y = textKey(b);
+  if (!x.trim() || !y.trim()) return false;
+  return x === y || (x.length >= 4 && y.includes(x)) || (y.length >= 4 && x.includes(y));
+}
+export const repeatDismissKey = (s) => `${s.key}|${Math.round(s.amount)}`;
+function repeatDismissed(s, set) {
+  return set.some((it) => {
+    const i = it.lastIndexOf('|');
+    if (i < 0) return false;
+    const amt = parseFloat(it.slice(i + 1));
+    if (!Number.isFinite(amt)) return false;
+    return it.slice(0, i) === s.key && Math.abs(s.amount - amt) <= 0.5 * amt;
+  });
+}
+/** obs: [{ epochDay, amount, note, categoryId }]; bills/reserves: [{ name, categoryId, amount }]; dismissed: array of "key|amount". Never creates anything. */
+export function repeatDetect(obs, bills, reserves, dismissed, today) {
+  const out = [];
+  const groups = new Map();
+  for (const o of obs) {
+    if (!(o.amount > 0) || o.epochDay > today || o.epochDay < today - WINDOW_DAYS || textKey(o.note).length < 2) continue;
+    const k = textKey(o.note);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(o);
+  }
+  for (const [key, rows0] of groups) {
+    const med0 = median(rows0.map((o) => o.amount));
+    const rows = rows0.filter((o) => Math.abs(o.amount - med0) <= SAME_AMOUNT * med0).sort((a, b) => a.epochDay - b.epochDay);
+    const days = [...new Set(rows.map((o) => o.epochDay))];
+    if (days.length < MIN_TIMES) continue;
+    const amount = median(rows.map((o) => o.amount));
+    const byCat = new Map();
+    for (const o of rows) { const c = o.categoryId ?? null; byCat.set(c, (byCat.get(c) || 0) + 1); }
+    let cat = null, best = 0;
+    for (const [c, n] of byCat) if (n > best) { best = n; cat = c; }
+    const name = rows[rows.length - 1].note.trim();
+    const gaps = days.slice(1).map((d, i) => d - days[i]);
+    const monthly = gaps.every((g) => g >= 24 && g <= 38) && today - days[days.length - 1] <= 45;
+    const seasonal = !monthly && gaps.every((g) => g >= 45);
+    if (!monthly && !seasonal) continue;
+    const avgGap = gaps.reduce((a, g) => a + g, 0) / gaps.length;
+    const s = {
+      kind: monthly ? 'BILL' : 'RESERVE', key, name, amount, count: days.length, days, categoryId: cat,
+      monthly: monthly ? amount : amount * 30.44 / avgGap, dayOfMonth: ymd(days[days.length - 1]).d,
+    };
+    if (repeatDismissed(s, dismissed)) continue;
+    const haveBill = bills.some((b) => sameName(b.name, name) || (cat != null && b.categoryId === cat && Math.abs(b.amount - amount) <= SAME_AMOUNT * amount));
+    const nameReserve = reserves.some((r) => sameName(r.name, name));
+    const catReserve = cat != null && reserves.some((r) => r.categoryId === cat);
+    if (haveBill || nameReserve || (!monthly && catReserve)) continue;
+    out.push(s);
+  }
+  return out.sort((a, b) => b.amount * b.count - a.amount * a.count);
+}
+
+// ---- A big, unusual expense is offered as exceptional ----
+export const UNUSUAL_TIMES = 5, UNUSUAL_MIN_AMOUNT = 500, UNUSUAL_MIN_SPEND_DAYS = 7;
+/** perDay: { epochDay: everyday spending } without this record, exceptional ones and bills. Returns { times, usualDay } or null. */
+export function unusualCheck(amount, day, perDay) {
+  if (amount < UNUSUAL_MIN_AMOUNT) return null;
+  const before = Object.entries(perDay).map(([d, v]) => [Number(d), v]).filter(([d, v]) => d < day && v > 0);
+  if (before.length < UNUSUAL_MIN_SPEND_DAYS) return null;
+  const from = Math.max(Math.min(...before.map((x) => x[0])), day - 60);
+  const list = [];
+  for (let d = from; d < day; d++) list.push(perDay[d] || 0);
+  const rate = paceRate(list);
+  if (!(rate > 0)) return null;
+  const times = amount / rate;
+  return times >= UNUSUAL_TIMES ? { times, usualDay: rate } : null;
+}
