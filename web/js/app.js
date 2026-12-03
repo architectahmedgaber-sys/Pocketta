@@ -11,7 +11,7 @@ import * as X from './extras.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = '1.39.1'; // overwritten from version.txt at publish time (pages.yml)
+const VERSION = '1.39.2'; // overwritten from version.txt at publish time (pages.yml)
 
 const ICON = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -2658,7 +2658,7 @@ function explainPage() {
       return can ? `<button class="eitem tap" ${attrs}>${inner}</button>` : `<div class="eitem">${inner}</div>`;
     }).join('');
     const sign = x.amount > 0.004 ? '+' : x.amount < -0.004 ? '−' : '';
-    const summary = `<div class="eline"><span class="grow"><span>${esc(x.title)}</span>${items.length ? ' ▸' : ''}</span><b><bdi dir="ltr">${x.bold ? '' : sign}${money(Math.abs(x.amount))} ${esc(cur)}</bdi></b></div>`;
+    const summary = `<div class="eline"><span class="grow"><span>${esc(x.title)}</span>${items.length ? ' ▸' : ''}${x.note ? `<div class="small">${esc(x.note)}</div>` : ''}</span><b><bdi dir="ltr">${x.bold ? '' : sign}${money(Math.abs(x.amount))} ${esc(cur)}</bdi></b></div>`;
     return items.length ? `<details class="line"><summary>${summary}</summary><div class="inset">${rows}</div></details>` : summary;
   };
   const section = (title, total, lines, note) => card(`${label(title)}<div class="big-n">${money(total)} ${esc(cur)}</div><div class="small">${note}</div><div class="gap8"></div>${lines.map(line).join('')}`);

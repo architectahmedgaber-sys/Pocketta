@@ -3,6 +3,9 @@
 import { DICT, MONTHS, DAYS, RULES } from './ar-dict.js';
 
 const EXTRA = {
+"What you had when this month started: starting balance plus earlier income, minus earlier spending": "اللي كان معاك أول الشهر: الرصيد الابتدائي + الدخل السابق − الصرف السابق",
+"Below zero: more was spent before this month than the starting balance and income you recorded. Open the line, then add the missing starting balance or income": "أقل من صفر: اتصرف قبل الشهر ده أكتر من الرصيد الابتدائي والدخل المسجّلين. افتح السطر وضيف الرصيد الابتدائي أو الدخل الناقص",
+"Money from before this month": "الباقي معاك من قبل أول الشهر",
   "Where the balance comes from": "الرصيد ده جاي منين",
   "Open a line to see its entries. Tap an entry to edit it.": "افتح أي سطر تشوف عملياته. اضغط على أي عملية تعدّلها.",
   "What remains for this month after spending, commitments and money set aside.": "اللي فاضل للشهر ده بعد الصرف والالتزامات والمحوّش.",

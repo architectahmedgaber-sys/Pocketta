@@ -8,6 +8,9 @@ object ArabicWords137 {
     )
 
     val words: Map<String, String> = mapOf(
+        "What you had when this month started: starting balance plus earlier income, minus earlier spending" to "اللي كان معاك أول الشهر: الرصيد الابتدائي + الدخل السابق − الصرف السابق",
+        "Below zero: more was spent before this month than the starting balance and income you recorded. Open the line, then add the missing starting balance or income" to "أقل من صفر: اتصرف قبل الشهر ده أكتر من الرصيد الابتدائي والدخل المسجّلين. افتح السطر وضيف الرصيد الابتدائي أو الدخل الناقص",
+        "Money from before this month" to "الباقي معاك من قبل أول الشهر",
         "Where the balance comes from" to "الرصيد ده جاي منين",
         "Open a line to see its entries. Tap an entry to edit it." to "افتح أي سطر تشوف عملياته. اضغط على أي عملية تعدّلها.",
         "What remains for this month after spending, commitments and money set aside." to "اللي فاضل للشهر ده بعد الصرف والالتزامات والمحوّش.",

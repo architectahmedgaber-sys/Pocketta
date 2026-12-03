@@ -1172,7 +1172,7 @@ export function explainBalances(today = C.todayEpoch()) {
   for (const g of S().goals || []) if (g.monthly > 0) asideItems.push({ title: g.name, amount: g.monthly, direction: -1, destination: 'goals' });
   const available = [
     { title: 'Income received this month', amount: cycleTxns.filter((t) => t.type === 'INCOME').reduce((a, t) => a + base(t), 0), items: cycleTxns.filter((t) => t.type === 'INCOME').sort((a, b) => b.epochDay - a.epochDay).map(item) },
-    { title: 'Money from before this month', amount: cashBefore(cycle.start) - correctionTotal, items: [...prior.sort((a, b) => b.epochDay - a.epochDay).map(item), { title: 'Starting balance (older corrections are inside it)', amount: opening, direction: 1 }] },
+    { title: 'Money from before this month', note: cashBefore(cycle.start) < -0.005 ? 'Below zero: more was spent before this month than the starting balance and income you recorded. Open the line, then add the missing starting balance or income' : 'What you had when this month started: starting balance plus earlier income, minus earlier spending', amount: cashBefore(cycle.start) - correctionTotal, items: [...prior.sort((a, b) => b.epochDay - a.epochDay).map(item), { title: 'Starting balance (older corrections are inside it)', amount: opening, direction: 1 }] },
     { title: 'Balance corrections', amount: correctionTotal, items: adjustments.map((e) => ({ title: e.note || 'Balance correction', day: e.day, amount: Math.abs(e.amount), direction: e.amount >= 0 ? 1 : -1 })) },
     { title: 'Salary still expected', amount: h.salaryExpected, items: [] },
     { title: 'Set aside every month', amount: -h.setAside, items: asideItems },

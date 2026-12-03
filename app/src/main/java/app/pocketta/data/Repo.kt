@@ -1328,7 +1328,7 @@ class Repo private constructor(private val app: Context) {
         val cashBeforeLine = cashBefore(p, start)
         val availableLines = listOf(
             ExLine("Income received this month", h.income, "Counts every income dated in this month", incomeCycle.sortedByDescending { it.epochDay }.map(::item)),
-            ExLine("Money from before this month", cashBeforeLine - correctionTotal, "The starting balance plus earlier income and spending", beforeCycleItems),
+            ExLine("Money from before this month", cashBeforeLine - correctionTotal, if (cashBeforeLine < -0.005) "Below zero: more was spent before this month than the starting balance and income you recorded. Open the line, then add the missing starting balance or income" else "What you had when this month started: starting balance plus earlier income, minus earlier spending", beforeCycleItems),
             ExLine("Balance corrections", correctionTotal, "Saved separately; not counted as income or spending", adjustments.map {
                 ExItem(it.note.ifBlank { "Balance correction" }, LocalDate.ofEpochDay(it.day), Math.abs(it.amount), direction = if (it.amount >= 0) 1 else -1)
             }),
