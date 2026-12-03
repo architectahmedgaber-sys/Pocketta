@@ -11,7 +11,7 @@ import * as X from './extras.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = '1.36.0'; // overwritten from version.txt at publish time (pages.yml)
+const VERSION = '1.36.1'; // overwritten from version.txt at publish time (pages.yml)
 
 const ICON = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',

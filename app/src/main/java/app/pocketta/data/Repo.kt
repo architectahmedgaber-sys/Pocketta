@@ -1300,6 +1300,7 @@ class Repo private constructor(private val app: Context) {
 
         val availableLines = listOf(
             ExLine("Income received this month", h.income, "Counts every income dated in this month", incomeCycle.sortedByDescending { it.epochDay }.map(::item)),
+            ExLine("Carried from last month", MonthEnd.carryIn(p.carries, start), "Left over from last month and added to this month's budget"),
             ExLine("Salary still expected", h.salaryExpected, "Counted in the budget, but not in your account until it arrives"),
             ExLine("Set aside every month", -h.setAside, "Monthly share of yearly and quarterly bills, savings and goals", setAsideItems),
             ExLine("Spent so far this month", -b.spent, "Not counting bills paid from the set-aside money", spentCycle.sortedByDescending { it.epochDay }.map(::item)),
@@ -1324,12 +1325,14 @@ class Repo private constructor(private val app: Context) {
             available = b.left, total = w.total, commitments = b.committed, setAside = h.setAside, salaryExpected = h.salaryExpected,
             cashBeforeCycle = cashBefore, futureIncome = future.sumOf { it.base }, spreadSpent = spreadPaid.sumOf { it.base },
             piggy = w.piggyHeld, gold = w.gold,
+            carriedIn = MonthEnd.carryIn(p.carries, start),
         )
         val bridgeLines = br.lines.map { l ->
             when (l.label) {
                 "Income dated after today" -> ExLine(l.label, l.amount, "In the budget, not in your account until its date", future.map(::item))
                 "Spread bills already paid" -> ExLine(l.label, l.amount, "Taken from your account, not from this month's budget", spreadPaid.map(::item))
                 "Salary not received yet" -> ExLine(l.label, l.amount, "In the budget, not in your account yet")
+                "Carried from last month" -> ExLine(l.label, l.amount, "Already inside the money from before this month, so it is not counted twice")
                 "Bills and installments not paid yet" -> ExLine(l.label, l.amount, "Still in your account, already taken from the budget", commitItems)
                 "Set aside every month" -> ExLine(l.label, l.amount, "Still in your account, already taken from the budget", setAsideItems)
                 else -> ExLine(l.label, l.amount)

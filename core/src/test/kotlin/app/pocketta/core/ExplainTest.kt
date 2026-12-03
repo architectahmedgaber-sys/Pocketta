@@ -18,4 +18,13 @@ class ExplainTest {
         val b = Explain.bridge(100.0, 105.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
         assertEquals(5.0, b.unexplained, 1e-9)
     }
+
+    @Test fun carriedMoneyIsNotCountedTwice() {
+        // Ahmed's numbers: Available 5076.86 includes 266.86 carried in; the account holds 3810.01.
+        val b = Explain.bridge(
+            available = 5076.86, total = 3810.01, commitments = 0.0, setAside = 0.0, salaryExpected = 0.0,
+            cashBeforeCycle = -1000.0, futureIncome = 0.0, spreadSpent = 0.0, piggy = 0.0, gold = 0.0, carriedIn = 266.85,
+        )
+        assertEquals(0.0, b.unexplained, 1e-9)
+    }
 }

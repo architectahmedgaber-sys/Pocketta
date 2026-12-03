@@ -25,12 +25,15 @@ object Explain {
         spreadSpent: Double,
         piggy: Double,
         gold: Double,
+        carriedIn: Double = 0.0,
     ): Bridge {
         val all = listOf(
             Line("Bills and installments not paid yet", commitments),
             Line("Set aside every month", setAside),
             Line("Salary not received yet", -salaryExpected),
             Line("Money from before this month", cashBeforeCycle),
+            // The budget already holds the money carried in from last month, and that money is also inside the cash from before this month: count it once.
+            Line("Carried from last month", -carriedIn),
             Line("Income dated after today", -futureIncome),
             Line("Spread bills already paid", -spreadSpent),
             Line("Piggy bank", piggy),
