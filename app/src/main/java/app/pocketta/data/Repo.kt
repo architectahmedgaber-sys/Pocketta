@@ -292,7 +292,11 @@ class Repo private constructor(private val app: Context) {
         val id = defaultWallet(p)
         val w = dao.wallets().first { it.id == id }
         val current = walletTotal(p)
-        dao.updateWallet(w.copy(opening = w.opening + (target - current) / p.rateOf(w.currency)))
+        val delta = target - current
+        if (Math.abs(delta) >= Reconcile.EPS) {
+            dao.updateWallet(w.copy(opening = w.opening + delta / p.rateOf(w.currency)))
+            logReconcile(ReconcileEntry(LocalDate.now().toEpochDay(), id, Reconcile.ADJUST, delta, "Balance correction from Everything I own"))
+        }
         changed()
     }
 
@@ -1294,39 +1298,54 @@ class Repo private constructor(private val app: Context) {
         val next = h.cycle.nextStart.toEpochDay()
         val names = dao.categories().associate { it.id to it.name }
         val txns = dao.allTxns()
-        fun item(t: Txn) = ExItem(t.note.ifBlank { names[t.categoryId] ?: "Other" }, LocalDate.ofEpochDay(t.epochDay), t.base)
+        fun item(t: Txn) = ExItem(
+            t.note.ifBlank { names[t.categoryId] ?: "Other" }, LocalDate.ofEpochDay(t.epochDay), t.base,
+            transactionId = t.id,
+            direction = if (t.type == TxType.INCOME) 1 else if (t.type == TxType.EXPENSE) -1 else 0,
+        )
         val inCycle = txns.filter { it.epochDay in start until next }
         val incomeCycle = inCycle.filter { it.type == TxType.INCOME }
         val spentCycle = inCycle.filter { it.type == TxType.EXPENSE && !it.spread && it.epochDay <= t0 }
         val future = incomeCycle.filter { it.epochDay > t0 }
         val spreadPaid = inCycle.filter { it.type == TxType.EXPENSE && it.spread && it.epochDay <= t0 }
+        val beforeCycle = txns.filter { it.epochDay < start && it.type != TxType.TRANSFER }
+        val beforeCycleItems = dao.wallets().map { w ->
+            val amount = w.opening * p.rateOf(w.currency)
+            ExItem("Starting balance · ${w.name}", null, amount, direction = if (amount >= 0) 1 else -1)
+        } + beforeCycle.sortedByDescending { it.epochDay }.map(::item)
         val commitItems = upcoming(p, h.cycle.nextStart.plusDays(35)).filter { !it.incoming && !it.spread && it.due.isBefore(h.cycle.nextStart) }
-            .map { ExItem(it.title, it.due, it.amount) }
+            .map { ExItem(it.title, it.due, it.amount, direction = -1, destination = "commitments") }
         val setAsideItems = ArrayList<ExItem>()
         for (bl in dao.bills()) {
             val f = Frequency.parse(bl.frequency)
-            if (Recurrence.isSpread(f, bl.everyN)) setAsideItems += ExItem(bl.name, null, Recurrence.monthlyShare(bl.amount * p.rateOf(bl.currency), f, bl.everyN))
+            if (Recurrence.isSpread(f, bl.everyN)) setAsideItems += ExItem(bl.name, null, Recurrence.monthlyShare(bl.amount * p.rateOf(bl.currency), f, bl.everyN), direction = -1, destination = "commitments")
         }
-        if (p.savingsPerMonth > 0) setAsideItems += ExItem("Savings", null, p.savingsPerMonth)
-        for (g in p.goals) if (g.monthly > 0) setAsideItems += ExItem(g.name, null, g.monthly)
+        if (p.savingsPerMonth > 0) setAsideItems += ExItem("Savings", null, p.savingsPerMonth, direction = -1, destination = "income")
+        for (g in p.goals) if (g.monthly > 0) setAsideItems += ExItem(g.name, null, g.monthly, direction = -1, destination = "goals")
 
         val cashBeforeLine = cashBefore(p, start)
         val availableLines = listOf(
             ExLine("Income received this month", h.income, "Counts every income dated in this month", incomeCycle.sortedByDescending { it.epochDay }.map(::item)),
-            ExLine("Money from before this month", cashBeforeLine, "What was in your account when this month began (it can be less than zero)"),
+            ExLine("Money from before this month", cashBeforeLine, "Opening balances and earlier income and spending", beforeCycleItems),
             ExLine("Salary still expected", h.salaryExpected, "Counted in the budget, but not in your account until it arrives"),
             ExLine("Set aside every month", -h.setAside, "Monthly share of yearly and quarterly bills, savings and goals", setAsideItems),
             ExLine("Spent so far this month", -b.spent, "Not counting bills paid from the set-aside money", spentCycle.sortedByDescending { it.epochDay }.map(::item)),
             ExLine("Bills and installments not paid yet", -b.committed, "Due before this month ends", commitItems),
         ).filter { Math.abs(it.amount) >= 0.005 || it.items.isNotEmpty() }
 
-        val opening = dao.wallets().sumOf { it.opening * p.rateOf(it.currency) }
+        val openingAfterCorrections = dao.wallets().sumOf { it.opening * p.rateOf(it.currency) }
+        val adjustments = p.reconciles.filter { it.kind == Reconcile.ADJUST }
+        val correctionTotal = adjustments.sumOf { it.amount }
+        val opening = openingAfterCorrections - correctionTotal
         val incomeAll = txns.filter { it.type == TxType.INCOME && it.epochDay <= t0 }
         val expenseAll = txns.filter { it.type == TxType.EXPENSE && it.epochDay <= t0 }
         val mineLines = listOf(
-            ExLine("Balance you started with", opening, "The balance you typed"),
-            ExLine("All income until today", incomeAll.sumOf { it.base }, incomeAll.size.toString() + " entries"),
-            ExLine("All spending until today", -expenseAll.sumOf { it.base }, expenseAll.size.toString() + " entries"),
+            ExLine("Balance you started with", opening, "The starting balance before later corrections"),
+            ExLine("Balance corrections", correctionTotal, "Saved separately; not counted as income or spending", adjustments.map {
+                ExItem(it.note.ifBlank { "Balance correction" }, LocalDate.ofEpochDay(it.day), Math.abs(it.amount), direction = if (it.amount >= 0) 1 else -1)
+            }),
+            ExLine("All income until today", incomeAll.sumOf { it.base }, incomeAll.size.toString() + " entries", incomeAll.sortedByDescending { it.epochDay }.map(::item)),
+            ExLine("All spending until today", -expenseAll.sumOf { it.base }, expenseAll.size.toString() + " entries", expenseAll.sortedByDescending { it.epochDay }.map(::item)),
             ExLine("Money in my account", w.cash, bold = true),
             ExLine("In my piggy bank", w.piggyHeld),
             ExLine("Gold at today's price", w.gold),
@@ -1339,11 +1358,11 @@ class Repo private constructor(private val app: Context) {
         )
         val bridgeLines = br.lines.map { l ->
             when (l.label) {
-                "Income dated after today" -> ExLine(l.label, l.amount, "In the budget, not in your account until its date", future.map(::item))
+                "Income dated after today" -> ExLine(l.label, l.amount, "In the budget, not in your account until its date", future.map { item(it).copy(direction = -1) })
                 "Spread bills already paid" -> ExLine(l.label, l.amount, "Taken from your account, not from this month's budget", spreadPaid.map(::item))
                 "Salary not received yet" -> ExLine(l.label, l.amount, "In the budget, not in your account yet")
-                "Bills and installments not paid yet" -> ExLine(l.label, l.amount, "Still in your account, already taken from the budget", commitItems)
-                "Set aside every month" -> ExLine(l.label, l.amount, "Still in your account, already taken from the budget", setAsideItems)
+                "Bills and installments not paid yet" -> ExLine(l.label, l.amount, "Still in your account, already taken from the budget", commitItems.map { it.copy(direction = 1) })
+                "Set aside every month" -> ExLine(l.label, l.amount, "Still in your account, already taken from the budget", setAsideItems.map { it.copy(direction = 1) })
                 else -> ExLine(l.label, l.amount)
             }
         }

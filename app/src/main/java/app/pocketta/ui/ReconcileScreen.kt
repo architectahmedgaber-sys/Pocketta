@@ -147,7 +147,7 @@ fun ReconcileScreen(repo: Repo, nav: Nav, prefs: Prefs) {
             Row { Text("Before", Modifier.weight(1f)); Text(Money.fmt(balance) + " " + cur) }
             Row { Text("Fix", Modifier.weight(1f)); Text((if (actualValue - balance > 0) "+" else "−") + Money.fmt(Math.abs(actualValue - balance)) + " " + cur) }
             Row { Text("After", Modifier.weight(1f)); Text(Money.fmt(actualValue) + " " + cur, fontWeight = FontWeight.Medium) }
-            Text("It is not counted as spending or income, so your month and your usual spending do not change.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("This changes the recorded account balance and may change Available. It is kept as a separate correction, not as income or spending, so your spending history stays accurate.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             TextInput("Note (optional)", note, { note = it })
         }
     }

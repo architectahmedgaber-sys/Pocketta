@@ -64,16 +64,18 @@ fun ExplainScreen(repo: Repo, nav: Nav, prefs: Prefs, startTab: Int) {
             when (tab) {
                 0 -> {
                     Hero("Available", v.available, cur)
-                    Text("What you can still spend until the month ends. It follows this month's budget, so money from earlier months is not in it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SectionCard { for (l in v.availableLines) LogLine(l) }
+                    Text("What you can still spend until the month ends. It includes the money you had before this month, then accounts for income, spending, commitments and money set aside.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    SectionCard { for (l in v.availableLines) LogLine(l, nav) }
                     TotalRow("Available", v.available, cur)
+                    TextButton2("Review the balance behind this number") { nav.open(Route.Wealth) }
                     TextButton2("Compare with Everything I own") { tab = 2 }
                 }
                 1 -> {
                     Hero("Everything I own", v.mine, cur)
                     Text("What is really there today: your account, your piggy bank and your gold. Money that has not arrived yet is not counted.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    SectionCard { for (l in v.mineLines) LogLine(l) }
+                    SectionCard { for (l in v.mineLines) LogLine(l, nav) }
                     TotalRow("Everything I own", v.mine, cur)
+                    TextButton2("Correct my real balance") { nav.open(Route.Wealth) }
                     TextButton2("Compare with Available") { tab = 2 }
                 }
                 else -> {
@@ -88,11 +90,12 @@ fun ExplainScreen(repo: Repo, nav: Nav, prefs: Prefs, startTab: Int) {
                     }
                     Label("From Available to Everything I own")
                     SectionCard {
-                        LogLine(ExLine("Available", v.available, bold = true))
-                        for (l in v.bridge) LogLine(l, highlight = l.label in watch)
-                        if (v.unexplained != 0.0) LogLine(ExLine("Not explained", v.unexplained, "Something is missing here. Please tell Claude."), highlight = true)
+                        LogLine(ExLine("Available", v.available, bold = true), nav)
+                        for (l in v.bridge) LogLine(l, nav, highlight = l.label in watch)
+                        if (v.unexplained != 0.0) LogLine(ExLine("Not explained", v.unexplained, "Something is missing here. Review the lines above and correct the source."), nav, highlight = true)
                     }
                     TotalRow("Everything I own", v.mine, cur)
+                    if (v.unexplained != 0.0) TextButton2("Correct my real balance") { nav.open(Route.Wealth) }
                     val drift = v.bridge.filter { it.label in watch }
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.tertiaryContainer).padding(14.dp),
@@ -151,7 +154,7 @@ private fun TextButton2(text: String, onClick: () -> Unit) {
 
 /** One line of a log. A line with entries opens when tapped. */
 @Composable
-private fun LogLine(l: ExLine, highlight: Boolean = false) {
+private fun LogLine(l: ExLine, nav: Nav, highlight: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     val has = l.items.isNotEmpty()
     val bg = if (highlight) Modifier.clip(RoundedCornerShape(10.dp)).background(Color(0x33F2B600)) else Modifier
@@ -164,15 +167,26 @@ private fun LogLine(l: ExLine, highlight: Boolean = false) {
             val c = if (l.bold) Color.Unspecified else if (l.amount > 0.004) Good else if (l.amount < -0.004) MaterialTheme.colorScheme.error else Color.Unspecified
             Text(if (l.bold) two(l.amount) else signed(l.amount), color = c, fontWeight = FontWeight.Medium)
         }
-        if (open) for (i in l.items.take(60)) ItemRow(i)
+        if (open) for (i in l.items.take(60)) ItemRow(i, nav)
         if (open && l.items.size > 60) Text("Showing the first 60", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun ItemRow(i: ExItem) {
-    Row(Modifier.padding(start = 16.dp, top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(tr(i.title) + (i.date?.let { " · " + it.dayOfMonth + "/" + it.monthValue } ?: ""), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(two(i.amount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun ItemRow(i: ExItem, nav: Nav) {
+    val canOpen = i.transactionId != null || i.destination != null
+    Row(
+        Modifier.padding(start = 16.dp, top = 3.dp).then(if (canOpen) Modifier.clickable {
+            when {
+                i.transactionId != null -> i.transactionId?.let { nav.open(Route.Add(txnId = it)) }
+                i.destination == "commitments" -> nav.tab(Route.Commit)
+                i.destination == "income" -> nav.open(Route.Income)
+                i.destination == "goals" -> nav.open(Route.Goals)
+            }
+        } else Modifier).padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(tr(i.title) + (i.date?.let { " · " + it.dayOfMonth + "/" + it.monthValue } ?: "") + if (canOpen) " · Edit" else "", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(if (i.direction == 0) two(i.amount) else signed(i.amount * i.direction), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

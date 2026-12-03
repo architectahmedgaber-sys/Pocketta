@@ -1147,8 +1147,47 @@ export function setBalance(target) {
   const wid = defaultWallet();
   const cur = Object.values(balances()).reduce((a, v) => a + v, 0);
   const w = byId(data.wallets, wid);
-  w.opening += (target - cur) / rateOf(w.currency);
+  const delta = target - cur;
+  if (Math.abs(delta) >= 0.005) {
+    w.opening += delta / rateOf(w.currency);
+    logReconcile({ day: C.todayEpoch(), walletId: wid, kind: 'ADJUST', amount: delta, note: 'Balance correction from Everything I own' });
+  }
   changed();
+}
+
+/** A traceable breakdown of the two balances shown on the home screen. */
+export function explainBalances(today = C.todayEpoch()) {
+  const h = home(today), w = wealth(), cycle = h.cycle, txns = data.txns;
+  const item = (t) => ({ id: t.id, title: t.note || categoryLabel(t.categoryId) || (t.type === 'INCOME' ? 'Income' : 'Expense'), day: t.epochDay, amount: base(t), direction: t.type === 'INCOME' ? 1 : -1 });
+  const cycleTxns = txns.filter((t) => cycle.contains(t.epochDay));
+  const prior = txns.filter((t) => t.epochDay < cycle.start && t.type !== 'TRANSFER');
+  const incomes = txns.filter((t) => t.type === 'INCOME' && t.epochDay <= today);
+  const expenses = txns.filter((t) => t.type === 'EXPENSE' && t.epochDay <= today);
+  const adjustments = (S().reconciles || []).filter((e) => e.kind === 'ADJUST');
+  const correctionTotal = adjustments.reduce((a, e) => a + e.amount, 0);
+  const opening = data.wallets.reduce((a, x) => a + x.opening * rateOf(x.currency), 0) - correctionTotal;
+  const commits = upcoming(cycle.nextStart + 35).filter((u) => !u.incoming && !u.spread && u.due < cycle.nextStart);
+  const asideItems = data.bills.filter((b) => C.isSpread(b.frequency, b.everyN)).map((b) => ({ title: b.name, amount: C.monthlyShare(b.amount * rateOf(b.currency), b.frequency, b.everyN), direction: -1, destination: 'commit' }));
+  if (S().savingsPerMonth > 0) asideItems.push({ title: 'Savings', amount: S().savingsPerMonth, direction: -1, destination: 'income' });
+  for (const g of S().goals || []) if (g.monthly > 0) asideItems.push({ title: g.name, amount: g.monthly, direction: -1, destination: 'goals' });
+  const available = [
+    { title: 'Income received this month', amount: cycleTxns.filter((t) => t.type === 'INCOME').reduce((a, t) => a + base(t), 0), items: cycleTxns.filter((t) => t.type === 'INCOME').sort((a, b) => b.epochDay - a.epochDay).map(item) },
+    { title: 'Money from before this month', amount: cashBefore(cycle.start), items: [...prior.sort((a, b) => b.epochDay - a.epochDay).map(item), ...data.wallets.map((x) => ({ title: `Starting balance · ${x.name}`, amount: x.opening * rateOf(x.currency), direction: 1 }))] },
+    { title: 'Salary still expected', amount: h.salaryExpected, items: [] },
+    { title: 'Set aside every month', amount: -h.setAside, items: asideItems },
+    { title: 'Spent so far this month', amount: -h.budget.spent, items: cycleTxns.filter((t) => t.type === 'EXPENSE' && !t.spread && t.epochDay <= today).sort((a, b) => b.epochDay - a.epochDay).map(item) },
+    { title: 'Bills and installments not paid yet', amount: -h.budget.committed, items: commits.map((u) => ({ title: u.title, day: u.due, amount: u.amount, direction: -1, destination: 'commit' })) },
+  ].filter((x) => Math.abs(x.amount) >= 0.005 || x.items.length);
+  const mine = [
+    { title: 'Balance you started with', amount: opening, items: [] },
+    { title: 'Balance corrections', amount: correctionTotal, items: adjustments.map((e) => ({ title: e.note || 'Balance correction', day: e.day, amount: Math.abs(e.amount), direction: e.amount >= 0 ? 1 : -1 })) },
+    { title: 'All income until today', amount: incomes.reduce((a, t) => a + base(t), 0), items: incomes.sort((a, b) => b.epochDay - a.epochDay).map(item) },
+    { title: 'All spending until today', amount: -expenses.reduce((a, t) => a + base(t), 0), items: expenses.sort((a, b) => b.epochDay - a.epochDay).map(item) },
+    { title: 'Money in my account', amount: w.cash, bold: true, items: [] },
+    { title: 'In my piggy bank', amount: w.piggyHeld, items: [] },
+    { title: "Gold at today's price", amount: w.gold, items: [] },
+  ].filter((x) => Math.abs(x.amount) >= 0.005 || x.bold);
+  return { available: h.budget.left, mine: w.total, availableLines: available, mineLines: mine };
 }
 
 /** Items to remind about today: due within each item's reminder window, or late. */
