@@ -109,7 +109,7 @@ fun HomeScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
             }
             if (b.budget <= 0 && s.salaryExpected <= 0) {
                 SectionCard(onClick = { nav.open(Route.Income) }) {
-                    Text("Add your salary to see how much you can spend", fontWeight = FontWeight.Medium)
+                    Text("Add your salary to see your available and free money", fontWeight = FontWeight.Medium)
                     Text("Tap here to set it", style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -241,7 +241,6 @@ private fun DayBars(s: HomeState) {
     val max = (days.maxOfOrNull { it.second } ?: 0.0).coerceAtLeast(s.dayReference).coerceAtLeast(1.0)
     val ok = MaterialTheme.colorScheme.primary
     val near = Warn
-    val over = MaterialTheme.colorScheme.error
     val empty = MaterialTheme.colorScheme.surfaceVariant
     Canvas(Modifier.fillMaxWidth().height(64.dp)) {
         val n = days.size
@@ -249,11 +248,8 @@ private fun DayBars(s: HomeState) {
         val w = ((size.width - gap * (n - 1)) / n).coerceAtLeast(1f)
         days.forEachIndexed { i, (_, v) ->
             val h = if (v <= 0) 3.dp.toPx() else (v / max * size.height).toFloat().coerceAtLeast(3.dp.toPx())
-            val c = if (v <= 0) empty else when (Budget.level(v, s.dayReference)) {
-                Budget.Level.OVER -> over
-                Budget.Level.NEAR -> near
-                else -> ok
-            }
+            // A heavy day (twice the usual one) is only shown in amber. There is no limit per day.
+            val c = if (v <= 0) empty else if (s.dayReference > 0 && v > s.dayReference * 2) near else ok
             drawRoundRect(c, Offset(i * (w + gap), size.height - h), Size(w, h), CornerRadius(4.dp.toPx()))
         }
     }
@@ -388,7 +384,7 @@ private fun StartGuide(s: HomeState, nav: Nav) {
         }
         Text("Three quick steps and Pocketta works for you.", style = MaterialTheme.typography.bodySmall)
         Gap(8)
-        GuideStep(1, "Put in your salary", "So it can tell you what you can spend each day", hasIncome) { nav.open(Route.Income) }
+        GuideStep(1, "Put in your salary", "So it can show your available and free money", hasIncome) { nav.open(Route.Income) }
         GuideStep(2, "Add what you spent today", "Tap Add expense, type the amount, pick a category", hasExpense) { nav.open(Route.Add()) }
         GuideStep(3, "Add a bill, installment or gam'eya", "Pocketta reminds you and counts it in your budget", hasCommit) { nav.tab(Route.Commit) }
     }

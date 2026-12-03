@@ -27,10 +27,11 @@ object Planning {
 
     data class Afford(
         val price: Double,
-        val dailyBefore: Double,
-        val dailyAfter: Double,
+        /** Available to the end of the month, and what is free after the reserves, before and after the price. */
         val leftBefore: Double,
         val leftAfter: Double,
+        val freeBefore: Double,
+        val freeAfter: Double,
         val verdict: Verdict,
         /** Money missing this month (0 when it fits). It would have to come out of savings. */
         val shortfall: Double,
@@ -39,24 +40,23 @@ object Planning {
     )
 
     /**
-     * What buying something for [price] does to this month. [dailyAllowance] and [left] come from [BudgetResult].
-     * YES: it fits and the daily number stays at least half. TIGHT: it fits but squeezes the days. NO: it doesn't fit this month.
+     * What buying something for [price] does to this month. [left] (available) and [free] come from the home numbers.
+     * YES: it fits and the free money stays at or above zero. TIGHT: it fits the month but takes from what is reserved. NO: it doesn't fit this month.
      */
     fun canAfford(
-        price: Double, dailyAllowance: Double, left: Double, daysLeft: Int,
+        price: Double, left: Double, free: Double,
         goalAmount: Double = 0.0, goalSaved: Double = 0.0, savingsPerMonth: Double = 0.0,
     ): Afford {
-        val days = max(daysLeft, 1)
-        val dailyAfter = dailyAllowance - price / days
         val leftAfter = left - price
+        val freeAfter = free - price
         val verdict = when {
             leftAfter < 0 -> Verdict.NO
-            dailyAllowance > 0 && dailyAfter >= dailyAllowance * 0.5 -> Verdict.YES
-            else -> Verdict.TIGHT
+            freeAfter < 0 -> Verdict.TIGHT
+            else -> Verdict.YES
         }
         val shortfall = max(0.0, -leftAfter)
         val delay = if (shortfall > 0 && goalAmount > goalSaved && savingsPerMonth > 0) ceil(shortfall / savingsPerMonth - 1e-9).toInt() else if (shortfall > 0) null else 0
-        return Afford(price, dailyAllowance, dailyAfter, left, leftAfter, verdict, shortfall, delay)
+        return Afford(price, left, leftAfter, free, freeAfter, verdict, shortfall, delay)
     }
 
     // ---------- What if I save? ----------
@@ -181,7 +181,7 @@ object Planning {
     // ---------- Weekly summary (two sentences) ----------
 
     /** Two short sentences for Friday. [pct] is the change against the week before (null when there was no week before). */
-    fun weekSentences(spent: Double, pct: Int?, topCategory: String?, daysUnder: Int, currency: String): Pair<String, String> {
+    fun weekSentences(spent: Double, pct: Int?, topCategory: String?, lightDays: Int, currency: String): Pair<String, String> {
         val first = when {
             pct == null -> "You spent ${Money.short(spent)} $currency this week."
             pct > 0 -> "You spent ${Money.short(spent)} $currency this week, $pct% more than last week."
@@ -189,8 +189,8 @@ object Planning {
             else -> "You spent ${Money.short(spent)} $currency this week, the same as last week."
         }
         val second = when {
-            topCategory != null && daysUnder >= 5 -> "Most of it went to $topCategory, and you stayed under your daily budget on $daysUnder days."
-            topCategory != null && daysUnder > 0 -> "Most of it went to $topCategory, and $daysUnder days were under your daily budget."
+            topCategory != null && lightDays >= 5 -> "Most of it went to $topCategory, and $lightDays days were lighter than your usual day."
+            topCategory != null && lightDays > 0 -> "Most of it went to $topCategory, and $lightDays days were lighter than your usual day."
             topCategory != null -> "Most of it went to $topCategory."
             else -> "Keep going, next week is a fresh start."
         }

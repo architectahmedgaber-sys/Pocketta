@@ -165,10 +165,6 @@ export function computeBudget(i) {
   const budget = i.incomeReceived + i.salaryExpected + (i.carryIn || 0) - i.setAside;
   const spent = i.spentBeforeToday + i.spentToday;
   const daysLeft = i.cycle.daysLeftIncluding(i.today);
-  // Bills and installments paid today (fixedToday) come off the days still to come, not off today's own amount.
-  const fixedToday = i.fixedToday || 0;
-  const available = budget - i.spentBeforeToday - fixedToday - i.commitments;
-  const daily = available / Math.max(daysLeft - 1, 1);
   const dayIndex = Math.max(i.cycle.dayIndex(i.today), 1);
   const avg = i.everydaySpent / dayIndex;
   const forecast = spent + i.commitments + avg * (daysLeft - 1);
@@ -186,7 +182,7 @@ export function computeBudget(i) {
   return {
     flexTotal, flexSpent, flexLeft, flexSpentFraction, elapsedFraction, household,
     budget, spent, committed: i.commitments, left: budget - spent - i.commitments, daysLeft,
-    dailyAllowance: daily, leftToday: daily - (i.spentToday - fixedToday), forecastSpend: forecast, forecastDiff: budget - forecast, avgPerDay: avg,
+    forecastSpend: forecast, forecastDiff: budget - forecast, avgPerDay: avg,
     spentFraction, committedFraction,
   };
 }
@@ -206,12 +202,12 @@ export function streak(perDay, today, weeklyTarget, firstDay) {
 }
 
 /** The most useful single line for the Friday summary when there is no AI key: based only on the numbers. */
-export function weeklyTip(spent, previous, topCategory, flexLeft, daysLeft) {
+export function weeklyTip(spent, previous, topCategory, free, daysLeft) {
   if (spent <= 0) return 'No spending recorded this week. Add what you spend so the summary has something to say.';
-  if (flexLeft < 0) return 'You are over the flexible amount for this month: skip anything you can wait on until the next salary.';
+  if (free < 0) return 'Your free money for this month is used up: skip anything you can wait on until the next salary.';
   if (previous > 0 && spent > previous * 1.2 && topCategory) return `Spending is up on last week. ${topCategory} is the place to look first.`;
   if (previous > 0 && spent < previous * 0.9) return 'Good week: you spent less than the week before. Keep the same pace.';
-  if (topCategory && daysLeft > 0) return `${topCategory} took the biggest share. A small limit on it would keep the rest of the month calm.`;
+  if (topCategory && daysLeft > 0) return `${topCategory} took the biggest share. A small cut there would keep the rest of the month calm.`;
   return 'A steady week. Keep logging expenses and the month stays under control.';
 }
 
@@ -340,14 +336,13 @@ export function monthsToGoal(goalAmount, goalSaved, monthly) {
 }
 export const goalDateAfter = (today, months) => addMonths(today, months, ymd(today).d);
 
-export function canAfford(price, dailyAllowance, left, daysLeft, goalAmount = 0, goalSaved = 0, savingsPerMonth = 0) {
-  const days = Math.max(daysLeft, 1);
-  const dailyAfter = dailyAllowance - price / days;
+export function canAfford(price, left, free, goalAmount = 0, goalSaved = 0, savingsPerMonth = 0) {
   const leftAfter = left - price;
-  const verdict = leftAfter < 0 ? 'NO' : (dailyAllowance > 0 && dailyAfter >= dailyAllowance * 0.5) ? 'YES' : 'TIGHT';
+  const freeAfter = free - price;
+  const verdict = leftAfter < 0 ? 'NO' : freeAfter < 0 ? 'TIGHT' : 'YES';
   const shortfall = Math.max(0, -leftAfter);
   const goalDelayMonths = shortfall > 0 ? (goalAmount > goalSaved && savingsPerMonth > 0 ? Math.ceil(shortfall / savingsPerMonth - 1e-9) : null) : 0;
-  return { price, dailyBefore: dailyAllowance, dailyAfter, leftBefore: left, leftAfter, verdict, shortfall, goalDelayMonths };
+  return { price, leftBefore: left, leftAfter, freeBefore: free, freeAfter, verdict, shortfall, goalDelayMonths };
 }
 
 export function simulateCut(categoryMonthly, percent, goalAmount, goalSaved, savingsPerMonth) {
@@ -392,13 +387,13 @@ export function priceRises(cats, dayIndex, cycleLength, minPercent = 20, minUsua
 }
 
 /** Two short sentences for Friday. [pct] is the change against the week before (null when there was none). */
-export function weekSentences(spent, pct, topCategory, daysUnder, currency) {
+export function weekSentences(spent, pct, topCategory, lightDays, currency) {
   const first = pct == null ? `You spent ${short(spent)} ${currency} this week.`
     : pct > 0 ? `You spent ${short(spent)} ${currency} this week, ${pct}% more than last week.`
     : pct < 0 ? `You spent ${short(spent)} ${currency} this week, ${-pct}% less than last week.`
     : `You spent ${short(spent)} ${currency} this week, the same as last week.`;
-  const second = topCategory && daysUnder >= 5 ? `Most of it went to ${topCategory}, and you stayed under your daily budget on ${daysUnder} days.`
-    : topCategory && daysUnder > 0 ? `Most of it went to ${topCategory}, and ${daysUnder} days were under your daily budget.`
+  const second = topCategory && lightDays >= 5 ? `Most of it went to ${topCategory}, and ${lightDays} days were lighter than your usual day.`
+    : topCategory && lightDays > 0 ? `Most of it went to ${topCategory}, and ${lightDays} days were lighter than your usual day.`
     : topCategory ? `Most of it went to ${topCategory}.` : 'Keep going, next week is a fresh start.';
   return [first, second];
 }

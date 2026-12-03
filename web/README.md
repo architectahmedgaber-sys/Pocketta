@@ -8,7 +8,7 @@ For what the app is, the Android app, builds and releases, see the [root README]
 
 The web app has the same money rules as the Android app (the numbers are checked against the same test vectors) and most of its screens. Main screens:
 
-- **Today**: the "you can spend today" number, month so far, next payments, dollar and gold prices, savings goal, Friday "your week" card, quick add by typing a sentence (`koshary 60`).
+- **Today**: available money to month end and free money (no per-day number since 1.35), month so far, next payments, dollar and gold prices, savings goal, Friday "your week" card, quick add by typing a sentence (`koshary 60`).
 - **Available balance, free money and reserves**: reserves set apart for what is coming, exceptional (one-off) expenses, "Try a decision", the run-out guess, Emergency mode, Plan ahead.
 - **Everything I own**: wallets, gold and piggy bank in one number, with dollar and gold equivalents and how it changed.
 - **Spending layers** (fixed, essential, optional), weekday spending and buying power.
@@ -48,7 +48,7 @@ Verified in the code; this is not a promise of parity.
 - Web only: PIN lock instead of fingerprint, and installing to the home screen as a PWA (iPhone: Share > Add to Home Screen).
 - Same idea, different storage: Android keeps the AI key encrypted with the Android Keystore; the web keeps it in `localStorage` as plain text, in this browser only.
 - Voice input uses the browser's speech recognition where it exists; support and privacy depend on the browser (for example, Chrome may send the audio to Google's speech service).
-- The version shown under Settings > About comes from a constant in `js/app.js` and may be behind the Android version number.
+- The version shown under Settings > About is stamped from `version.txt` when `pages.yml` publishes (the `VERSION` constant in `js/app.js` in the repo is a placeholder), so the published site shows the same version number as Android.
 
 ## Files
 

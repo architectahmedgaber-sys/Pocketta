@@ -5,7 +5,7 @@ name: Publish web app
 on:
   push:
     branches: [main]
-    paths: ["web/**", ".github/workflows/pages.yml"]
+    paths: ["web/**", "version.txt", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -25,6 +25,11 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Stamp web version from version.txt
+        run: |
+          V="$(tr -d '[:space:]' < version.txt)"
+          sed -i "s/^const VERSION = '[^']*';/const VERSION = '$V';/" web/js/app.js
+          grep -n "^const VERSION" web/js/app.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

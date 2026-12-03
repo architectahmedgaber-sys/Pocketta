@@ -75,7 +75,8 @@ private fun WeekContent(s: HomeState, days: List<Pair<java.time.LocalDate, Doubl
         Row(modifier = GlanceModifier.fillMaxWidth().height(chartH.dp), verticalAlignment = Alignment.Bottom) {
             for ((d, v) in days) {
                 val h = (v / top * chartH).toFloat().coerceAtLeast(4f)
-                val color = if (d == s.today && v <= ref) goodColor else levelColor(Budget.level(v, ref))
+                // Only a heavy day (twice the usual one) is marked. There is no limit per day.
+                val color = if (ref > 0 && v > ref * 2) levelColor(Budget.Level.NEAR) else goodColor
                 Column(modifier = GlanceModifier.defaultWeight().padding(horizontal = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(modifier = GlanceModifier.fillMaxWidth().height(h.dp).cornerRadius(6.dp).background(color)) {}
                 }
@@ -623,7 +624,7 @@ private fun StreakContent(s: HomeState) {
     Column(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(if (n >= 3) "🔥" else "🌱", style = TextStyle(fontSize = 26.sp, color = inkColor))
         value("$n", 32, if (n > 0) goodColor else subColor)
-        label(tr("days under budget", "يوم تحت الميزانية"), 11)
+        label(tr("days on track", "يوم ماشي صح"), 11)
     }
 }
 

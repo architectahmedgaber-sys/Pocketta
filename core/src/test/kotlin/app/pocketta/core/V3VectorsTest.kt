@@ -37,13 +37,6 @@ class V3VectorsTest {
         )
     }
 
-    @Test fun dailyCap() {
-        assertEquals(400.0, Forecast.dailyCap(4805.0, 13), 0.001)
-        assertEquals(500.0, Forecast.dailyCap(500.0, 1), 0.001)
-        assertEquals(500.0, Forecast.dailyCap(500.0, 2), 0.001)
-        assertEquals(0.0, Forecast.dailyCap(-5.0, 10), 0.001)
-    }
-
     @Test fun forecast() {
         assertEquals(9, Forecast.runOutIn(900.0, 100.0, 20))
         assertNull(Forecast.runOutIn(900.0, 100.0, 9))

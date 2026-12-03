@@ -1,6 +1,6 @@
 # Pocketta
 
-Pocketta is a personal money app: a monthly budget that tells you what you can spend today, with bills, installments, gam'eya (savings circles), loans, gold and currency prices, and an optional AI assistant called Miqrish.
+Pocketta is a personal money app: a monthly budget that shows your available and free money for the month, with bills, installments, gam'eya (savings circles), loans, gold and currency prices, and an optional AI assistant called Miqrish.
 
 It is built for personal use by one person and friends. It is not a bank app: it never connects to a bank, and you enter your own numbers.
 
@@ -20,9 +20,9 @@ Both apps are available in English and Egyptian Arabic (the language is a settin
 
 Where a feature is Android-only, it says so. Everything else exists in both apps.
 
-- **Today**: one "you can spend today" number. Roughly: what is left of this month's budget after what is already spent and what is still due this month, divided by the days left. Also shows the month so far, the next payments due, dollar and gold prices, a savings goal, and a Friday "your week" card.
+- **Today**: your available money to month end (budget minus what is spent and what is still due this month) and your free money (available minus what you set apart). Since 1.35 there is no per-day spending number. Also shows the month so far, the next payments due, dollar and gold prices, a savings goal, and a Friday "your week" card.
 - **Available balance** and **Everything I own**: two different totals. Available balance is the current month's spendable money. Everything I own adds up all wallets, gold, piggy bank and so on in one number (with dollar and gold equivalents). On Android, tapping Available balance opens a "How was this worked out?" screen that lists the steps and compares the two numbers. The web app does not have that screen.
-- **Free money, reserves and exceptional spending** (1.34): reserves are amounts you set apart for something coming (optionally tied to a category and a date); free money is available balance minus reserves. An expense can be marked exceptional (a one-off) so it still counts against your balance but is left out of your usual daily pace. "Try a decision" shows what a purchase would do to this month, and the run-out guess shows when money lasts to at your usual pace.
+- **Free money, reserves and exceptional spending** (1.34, shown everywhere since 1.35): reserves are amounts you set apart for something coming (optionally tied to a category and a date); free money is available balance minus reserves. An expense can be marked exceptional (a one-off) so it still counts against your balance but is left out of your usual daily pace. "Try a decision" shows what a purchase would do to this month, and the run-out guess shows when money lasts to at your usual pace.
 - **Spending layers and buying power** (1.34): the month split into fixed, essential and optional spending, which days of the week you spend on, and your buying power in dollars and gold.
 - **Month**: spending by category, month-by-month timeline, category/tag detail pages, a monthly report, and search with filters. Categories and sub-categories can have monthly limits (alerts at 80% and 100%).
 - **Quick add**: add an expense or income in a few taps, or type a sentence such as `koshary 60` and the app guesses the category. Expenses can be tagged (a wedding, a trip). Android also has an add widget, a Quick Settings tile and an app shortcut.
@@ -103,7 +103,7 @@ version.txt        Version that the next merge to main publishes
 |---|---|---|
 | `build.yml` (Build APK) | push to `main` (not for changes that only touch `web/` or `pages.yml`), tags `v*`, manual | Runs `:core:test`, builds the signed release APK, and publishes a GitHub release when `version.txt` names a version that has no release yet. Manual run with a version number forces a release; without one it makes a test build. It does not run on pull requests. |
 | `web-tests.yml` (Web tests) | every push, every pull request, manual | Runs every `tests/web/*.test.mjs` with Node 22. Any failing test fails the workflow. |
-| `pages.yml` (Publish web app) | push to `main` that changes `web/**`, manual | Publishes `web/` to GitHub Pages. |
+| `pages.yml` (Publish web app) | push to `main` that changes `web/**` or `version.txt`, manual | Stamps the version from `version.txt` into the web app and publishes `web/` to GitHub Pages. |
 | `rates.yml` (Daily rates) | daily 05:30 UTC, manual | Runs `scripts/rates.py` and publishes `rates.json` to the `rates` branch. Both apps read it for dollar, other-currency and gold prices. |
 
 ## Releasing

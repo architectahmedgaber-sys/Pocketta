@@ -55,8 +55,8 @@ class HeroWidget : GlanceAppWidget() {
 fun heroBackground(s: HomeState): Int {
     val b = s.budget
     return when {
-        b.flexLeft < 0 -> R.drawable.w_bg_red
-        b.flexSpentFraction > b.elapsedFraction + 0.1f -> R.drawable.w_bg_amber
+        s.free < 0 -> R.drawable.w_bg_red
+        WidgetData.usedFraction(s) > b.elapsedFraction + 0.1f -> R.drawable.w_bg_amber
         else -> R.drawable.w_bg_green
     }
 }
@@ -76,12 +76,12 @@ private fun HeroContent(context: Context, s: HomeState?) {
             Text(Tr.t("Tap to set up Pocketta", lang), style = TextStyle(color = white, fontSize = 14.sp, fontWeight = FontWeight.Medium))
         } else {
             val b = s.budget
-            val over = b.flexLeft < 0
-            val frac = if (b.flexTotal > 0) b.flexSpentFraction else 1f
-            val amount = (if (over) "−" else "") + Money.short(kotlin.math.abs(b.flexLeft))
+            val over = s.free < 0
+            val frac = WidgetData.usedFraction(s)
+            val amount = (if (over) "−" else "") + Money.short(kotlin.math.abs(s.free))
             Column(modifier = GlanceModifier.fillMaxWidth()) {
                 Text(
-                    Tr.t(if (over) "Over the flexible amount" else "Left for flexible spending", lang),
+                    Tr.t(if (over) "Free money used up" else "Free money", lang),
                     maxLines = 1, style = TextStyle(color = whiteSoft, fontSize = 12.sp),
                 )
                 Text(
@@ -100,7 +100,7 @@ private fun HeroContent(context: Context, s: HomeState?) {
                     val rates = Notifier.ratesLine(s.prefs, lang)
                     Row(modifier = GlanceModifier.fillMaxWidth()) {
                         Text(
-                            rates ?: Tr.t("${b.daysLeft} days left in this month", lang),
+                            rates ?: Tr.t("Available ${Money.short(b.left)} · ${b.daysLeft} days left", lang),
                             maxLines = 1, style = TextStyle(color = whiteSoft, fontSize = 12.sp),
                         )
                     }

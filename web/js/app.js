@@ -11,7 +11,7 @@ import * as X from './extras.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = '1.25.1';
+const VERSION = '1.35.0'; // overwritten from version.txt at publish time (pages.yml)
 
 const ICON = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -252,7 +252,7 @@ function home() {
       <button class="btn text" data-act="hide-install">OK</button></div>`, 'tonal');
   }
   if (b.budget <= 0 && s.salaryExpected <= 0) {
-    html += card(`<b>Add your salary to see how much you can spend</b><div class="small">Tap here to set it</div>`, 'tap', 'data-act="open" data-r="income"');
+    html += card(`<b>Add your salary to see your available and free money</b><div class="small">Tap here to set it</div>`, 'tap', 'data-act="open" data-r="income"');
   }
   // The one big thing: what is left until the end of the month. Below it, what is really free after what you set apart.
   html += card(`<div class="hero-t">Available until the end of the month</div>
@@ -315,7 +315,8 @@ function dayBars(s) {
   const days = s.days.slice(-31);
   const max = Math.max(...days.map((d) => d[1]), s.dayReference, 1);
   return `<div class="days">${days.map(([d, v]) => {
-    const lv = v <= 0 ? 'empty' : C.level(v, s.dayReference);
+    // A heavy day (twice the usual one) is only shown in amber. There is no limit per day.
+    const lv = v <= 0 ? 'empty' : (s.dayReference > 0 && v > s.dayReference * 2 ? 'near' : 'ok');
     const h = v <= 0 ? 4 : Math.max(4, (v / max) * 64);
     return `<i class="${lv}" style="height:${h}px" title="${C.fmtDay(d)}: ${money(v)}"></i>`;
   }).join('')}</div>`;
@@ -437,7 +438,7 @@ function weekCard(s) {
   const b = s.budget;
   const body = ai ? `<div class="pre">${esc(ai)}</div>`
     : ui.weeklyBusy ? `<div class="small">Miqrish is writing your summary...</div>`
-    : `<div>${esc(first)}</div><div>${esc(second)}</div><div class="tipline">💡 ${esc(C.weeklyTip(d.spent, d.previous, d.topCategory, b.flexLeft, b.daysLeft))}</div>` +
+    : `<div>${esc(first)}</div><div>${esc(second)}</div><div class="tipline">💡 ${esc(C.weeklyTip(d.spent, d.previous, d.topCategory, s.free, b.daysLeft))}</div>` +
       (AI.hasKey() ? '' : `<div class="small">Add your own key in Miqrish to get this written for you every Friday.</div>`);
   return card(`${label(ai ? 'Your week · from Miqrish' : 'Your week')}<div class="row-flex"><div class="big grow">${money(d.spent)} ${esc(base())}</div>${tag}</div>${body}`, 'tonal');
 }
@@ -446,7 +447,7 @@ const weekKey = (today) => today - ((C.ymd(today).wd - 5 + 7) % 7);
 function maybeWeeklyAi(s, d, wk) {
   if (!AI.hasKey() || R.S().weeklyAiOn === false || ui.weeklyBusy || ui.weeklyFailed === wk) return;
   ui.weeklyBusy = true;
-  AI.weeklySummary({ currency: base(), spent: d.spent, previous: d.previous, topCategory: d.topCategory, topAmount: d.topAmount, flexLeft: s.budget.flexLeft, flexTotal: s.budget.flexTotal }, R.S().lang === 'AR')
+  AI.weeklySummary({ currency: base(), spent: d.spent, previous: d.previous, topCategory: d.topCategory, topAmount: d.topAmount, free: s.free, available: s.budget.left }, R.S().lang === 'AR')
     .then((text) => { if (text) { R.S().weeklyAi = { week: wk, text }; R.changed(); } else ui.weeklyFailed = wk; })
     .catch(() => { ui.weeklyFailed = wk; })
     .finally(() => { ui.weeklyBusy = false; if (cur().r === 'home') render(); });
@@ -499,11 +500,12 @@ function freeBlock(s) {
       : r.gradual ? 'Spent 0 · taken off little by little' : r.dueDay != null ? `Expected ${C.fmtDay(r.dueDay)}` : 'Set apart';
     return `<div class="row-flex line tap" data-act="edit-reserve" data-id="${r.id}"><div class="grow"><div class="ellipsis">${esc(emoji + ' ' + r.name)}</div><div class="small">${esc(sub)}</div>${r.gradual && r.amount > 0 ? progress(v.matched / r.amount, 'warn') : ''}</div><b class="warn-t">${money(v.remaining)}</b></div>`;
   }).join('');
+  const household = s.householdLeft > 0 ? `<div class="row-flex line"><div class="grow"><div class="ellipsis">🛒 Household shopping</div><div class="small">Groceries use it first · taken off little by little</div></div><b class="warn-t">${money(s.householdLeft)}</b></div>` : '';
   return `<div class="eq-row">${cell('Free for real', s.free, s.free < 0 ? 'bad' : 'good')}<i>=</i>${cell('Available', b.left)}<i>−</i>${cell('Reserved', s.reserved, 'warn')}</div>` +
     card(`<div class="row-flex"><div class="grow"><b>Free for real</b><div class="small">What you can spend without touching your plans</div></div><b class="big-n ${s.free < 0 ? 'bad-t' : 'good-t'}">${money(s.free)} ${esc(cur)}</b></div>
       <div class="small">It can be 0 one day and spent all at once the next. There is no number for each day.</div>`, s.free < 0 ? 'tonal' : 'tonal green-soft') +
     card(`<div class="row-flex"><div class="grow">${label('Reserved for what is coming')}</div><button class="btn text" data-act="add-reserve">+ Add</button></div>` +
-      (rows || `<div class="small">Money you set apart for a trip, a gift or a month of orders. It comes off the free money until you really spend it.</div>`));
+      (household + rows || `<div class="small">Money you set apart for a trip, a gift or a month of orders. It comes off the free money until you really spend it.</div>`));
 }
 const catEmojiFor = (name) => { const c = R.data.categories.find((x) => x.name === name); return (c && c.emoji) || '📌'; };
 function paceCard(a) {
@@ -877,7 +879,7 @@ function startGuide(s) {
   const step = (n, title, hint, done, r) => `<div class="step tap" data-act="open" data-r="${r}"><span class="dot ${done ? 'done' : ''}">${done ? '✓' : n}</span><div class="grow"><b>${title}</b><div class="small">${hint}</div></div></div>`;
   return card(`<div class="row-flex"><b class="mid grow">Start here</b><button class="btn text" data-act="hide-guide">Hide</button></div>
     <div class="small">Three quick steps and Pocketta works for you.</div>
-    ${step(1, 'Put in your salary', 'So it can tell you what you can spend each day', hasIncome, 'income')}
+    ${step(1, 'Put in your salary', 'So it can show your available and free money', hasIncome, 'income')}
     ${step(2, 'Add what you spent today', 'Tap Add expense, type the amount, pick a category', hasExpense, 'add')}
     ${step(3, "Add a bill, installment or gam'eya", 'Pocketta reminds you and counts it in your budget', hasCommit, 'commit')}`, 'primary-c');
 }
@@ -1052,7 +1054,7 @@ function reportPage() {
   const sign = r.net >= 0 ? '+' : '−';
   html += card(`<div class="rp-top"><div><div class="hero-t">Spent</div><div class="hero-n"><span>${money(r.spent)}</span></div></div>
     <div class="rp-inc"><div class="hero-t">Income</div><div class="rp-n">${money(r.income)}</div></div></div>
-    <div class="hero-s">Net: ${sign}${money(Math.abs(r.net))} ${esc(cur)} · ${money(r.perDay)} ${esc(cur)} a day</div>`, 'hero green');
+    <div class="hero-s">Net: ${sign}${money(Math.abs(r.net))} ${esc(cur)}</div>`, 'hero green');
   if (r.spent <= 0) return html + card(`<div class="muted">No spending recorded this month</div>`) + '</main>';
   const prevName = C.fmtMonth(prev.end), diff = r.spent - r.prevSpent;
   html += card(`<div class="row-flex"><div class="grow"><b>Compared with ${esc(prevName)}</b><div class="small">${r.changePct == null ? 'No data for the month before'
@@ -1468,12 +1470,12 @@ function checkOverBudget() {
   if (!s.budgetAlert) return;
   const h = R.home();
   const b = h.budget;
-  if (b.flexLeft >= 0 || b.budget <= 0) return;
+  if (h.free >= 0 || b.budget <= 0) return;
   const today = C.isoOf(h.today);
   if (s.overAlert === today) return;
   s.overAlert = today;
   R.changed();
-  setTimeout(() => toast(`You're ${money(-b.flexLeft)} ${base()} over the flexible amount for this month.`, 6000), 300);
+  setTimeout(() => toast(`Your free money is used up by ${money(-h.free)} ${base()}.`, 6000), 300);
 }
 
 // ---------- Bills ----------
@@ -2475,7 +2477,7 @@ function affordOut() {
   }
   if (ui.plan.mode === 'SHARE') h += `<div class="small">The payout when it is your turn is not counted here.</div>`;
   if (r.availableAfter < 0) {
-    const delay = C.canAfford(r.monthly, 0, b.left, b.daysLeft, s.goalAmount, s.goalSaved, s.savingsPerMonth || 0).goalDelayMonths;
+    const delay = C.canAfford(r.monthly, b.left, b.left, s.goalAmount, s.goalSaved, s.savingsPerMonth || 0).goalDelayMonths;
     h += `<div class="small">It would have to come out of your savings: ${money(-r.availableAfter)} ${esc(cur)}</div>`;
     if (delay > 0) h += `<div class="small">Your goal moves back ${monthsText(delay)}</div>`;
   }
@@ -2548,7 +2550,7 @@ function income() {
       numField('salaryDay', 'Day of the month it arrives', s.salaryDay, { int: true }) +
       numField('savings', 'Set aside for savings each month (optional)', s.savingsPerMonth, { suffix: base() }) +
       numField('household', 'Household shopping each month (optional)', s.household, { suffix: base() }) +
-      `<div class="small">Kept apart from your flexible money. Groceries you add use this amount first.</div>` +
+      `<div class="small">Counted inside Reserved on Today. Groceries you add use this amount first.</div>` +
       `<button class="btn filled" data-act="save-income">Save</button>`) +
     (steps.length ? card(label('Planned salary changes') + steps.map(([k, v]) => `<div class="row-flex"><div class="grow small">From ${esc(P.ymLabel(k))}: ${money(v)} ${esc(base())}</div><button class="btn text" data-act="rm-step" data-ym="${k}">Remove</button></div>`).join('')) : '') +
     `<div class="row-flex pad"><div class="label grow">Income this month · ${money(incomes.reduce((a, t) => a + R.base(t), 0))}</div><button class="btn outline" data-act="open" data-r="add" data-type="INCOME">Add income</button></div>` +
@@ -2640,7 +2642,7 @@ function settings() {
       `<button class="btn filled" data-act="save-goal">Save</button>`) +
     card(label('Add screen') + `<div class="small">Show more boxes when you add something, so you can see where money goes and where it comes from.</div>` +
       [['need', 'Need or want?'], ['how', 'Paid how? (cash, card, wallet)'], ['where', 'Where, or who it came from']].map(([k, l]) => `<label class="switch-row"><span>${esc(l)}</span><input type="checkbox" data-act="toggle-addfield" data-k="${k}" ${(s.addFields || {})[k] ? 'checked' : ''}></label>`).join('')) +
-    card(label('Alerts') + `<label class="switch-row"><span>Tell me when I go over today's budget</span><input type="checkbox" data-act="toggle-alert" ${s.budgetAlert ? 'checked' : ''}></label>
+    card(label('Alerts') + `<label class="switch-row"><span>Tell me when my free money is used up</span><input type="checkbox" data-act="toggle-alert" ${s.budgetAlert ? 'checked' : ''}></label>
       <label class="switch-row"><span>Gentle alerts on Today (spending pace, small spending that adds up)</span><input type="checkbox" data-act="toggle-gentle" ${s.gentleAlerts !== false ? 'checked' : ''}></label>
       <label class="switch-row"><span>Tell me when a category goes over its monthly limit</span><input type="checkbox" data-act="toggle-limit" ${s.limitAlert !== false ? 'checked' : ''}></label>
       <label class="switch-row"><span>At month end, ask what to do with what's left</span><input type="checkbox" data-act="toggle-monthend" ${s.monthEndReminder !== false ? 'checked' : ''}></label>

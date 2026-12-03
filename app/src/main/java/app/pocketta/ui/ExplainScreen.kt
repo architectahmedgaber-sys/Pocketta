@@ -42,7 +42,7 @@ private fun signed(v: Double): String = (if (v > 0.004) "+" else if (v < -0.004)
 /** Lines whose only job is to show a number drifting away from the other one (not the planned differences). */
 private val watch = setOf("Income dated after today", "Spread bills already paid")
 
-/** "How was this worked out?": the Available balance, Everything I own, and a side-by-side of the two. */
+/** "How was this worked out?": the Available, Everything I own, and a side-by-side of the two. */
 @Composable
 fun ExplainScreen(repo: Repo, nav: Nav, prefs: Prefs, startTab: Int) {
     val version by repo.version.collectAsState()
@@ -56,17 +56,17 @@ fun ExplainScreen(repo: Repo, nav: Nav, prefs: Prefs, startTab: Int) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                for ((i, label) in listOf("Available balance", "Everything I own", "Compare the two").withIndex()) {
+                for ((i, label) in listOf("Available", "Everything I own", "Compare the two").withIndex()) {
                     FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(label, maxLines = 2, style = MaterialTheme.typography.labelMedium) }, modifier = Modifier.weight(1f))
                 }
             }
             val v = ev ?: return@Column
             when (tab) {
                 0 -> {
-                    Hero("Available balance", v.available, cur)
+                    Hero("Available", v.available, cur)
                     Text("What you can still spend until the month ends. It follows this month's budget, so money from earlier months is not in it.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SectionCard { for (l in v.availableLines) LogLine(l) }
-                    TotalRow("Available balance", v.available, cur)
+                    TotalRow("Available", v.available, cur)
                     TextButton2("Compare with Everything I own") { tab = 2 }
                 }
                 1 -> {
@@ -74,11 +74,11 @@ fun ExplainScreen(repo: Repo, nav: Nav, prefs: Prefs, startTab: Int) {
                     Text("What is really there today: your account, your piggy bank and your gold. Money that has not arrived yet is not counted.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     SectionCard { for (l in v.mineLines) LogLine(l) }
                     TotalRow("Everything I own", v.mine, cur)
-                    TextButton2("Compare with Available balance") { tab = 2 }
+                    TextButton2("Compare with Available") { tab = 2 }
                 }
                 else -> {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box2(Modifier.weight(1f), "Available balance", v.available)
+                        Box2(Modifier.weight(1f), "Available", v.available)
                         Box2(Modifier.weight(1f), "Everything I own", v.mine)
                     }
                     val shownA = Money.short(v.available)
@@ -86,9 +86,9 @@ fun ExplainScreen(repo: Repo, nav: Nav, prefs: Prefs, startTab: Int) {
                     if (shownA != shownB && Math.abs(v.gap) < 1.5) {
                         Text("Today shows whole numbers, so $shownA and $shownB look further apart than they are. The real gap is " + two(v.gap) + ".", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Label("From the Available balance to Everything I own")
+                    Label("From Available to Everything I own")
                     SectionCard {
-                        LogLine(ExLine("Available balance", v.available, bold = true))
+                        LogLine(ExLine("Available", v.available, bold = true))
                         for (l in v.bridge) LogLine(l, highlight = l.label in watch)
                         if (v.unexplained != 0.0) LogLine(ExLine("Not explained", v.unexplained, "Something is missing here. Please tell Claude."), highlight = true)
                     }

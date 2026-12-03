@@ -828,7 +828,6 @@ export function home(today = C.todayEpoch()) {
   const everyday = sum(spending.filter((t) => !t.source && !t.exceptional));
   // Bills, installments, circle shares and loan payments cover the whole month: no day's own spending.
   const isFixed = (t) => t.source === 'BILL' || t.source === 'INSTALLMENT' || t.source === 'CIRCLE' || t.source === 'LOAN';
-  const fixedToday = sum(spending.filter((t) => t.epochDay === today && isFixed(t)));
   const salaryPosted = txns.some((t) => t.source === 'SALARY');
   const sdate = salaryDateIn(cycle, s.salaryDay);
   const salaryExpected = sdate != null && !salaryPosted && salaryFor(sdate) > 0 ? salaryFor(sdate) : 0;
@@ -837,7 +836,7 @@ export function home(today = C.todayEpoch()) {
   const aside = setAside();
   const groceries = categoryNamed('Groceries', 'EXPENSE');
   const householdSpent = s.household > 0 && groceries ? sum(spending.filter((t) => !t.source && !t.exceptional && t.categoryId === groceries)) : 0;
-  const b = C.computeBudget({ cycle, today, incomeReceived: income, salaryExpected, setAside: aside, spentBeforeToday: spentBefore, spentToday, commitments, everydaySpent: everyday, household: s.household || 0, householdSpent, carryIn: (s.carries && s.carries[cycle.start]) || 0, fixedToday });
+  const b = C.computeBudget({ cycle, today, incomeReceived: income, salaryExpected, setAside: aside, spentBeforeToday: spentBefore, spentToday, commitments, everydaySpent: everyday, household: s.household || 0, householdSpent, carryIn: (s.carries && s.carries[cycle.start]) || 0 });
   const perDay = {};
   for (const t of spending.filter((t) => !isFixed(t))) perDay[t.epochDay] = (perDay[t.epochDay] || 0) + base(t);
   const days = [];
@@ -845,7 +844,9 @@ export function home(today = C.todayEpoch()) {
   // 1.34: reserved money, free money, the "money runs out" guess and the gentle alerts.
   const reserves = reserveViews(cycle, today);
   const counted = reserves.filter((v) => X.reserveCounts(v.reserve, cycle.nextStart));
-  const reserved = counted.reduce((a, v) => a + v.remaining, 0);
+  // Household shopping kept apart each month is a reserve too: what is left of it comes off the free money.
+  const householdLeft = s.household > 0 ? Math.max(s.household - householdSpent, 0) : 0;
+  const reserved = counted.reduce((a, v) => a + v.remaining, 0) + householdLeft;
   const usualPerDay = [];
   for (let d = cycle.start; d <= today && d < cycle.nextStart; d++) usualPerDay.push(sum(spending.filter((t) => t.epochDay === d && !t.source && !t.exceptional)));
   const usualDay = X.paceRate(usualPerDay);
@@ -864,10 +865,10 @@ export function home(today = C.todayEpoch()) {
     if (leakShow) leak = lk;
   }
   return {
-    cycle, today, budget: b, days, dayReference: cycle.length > 0 ? b.budget / cycle.length : 0,
+    cycle, today, budget: b, days, dayReference: usualDay,
     upcoming: all.filter((u) => u.due < today + 35), setAside: aside, income, salaryExpected,
     streak: streakNow(today, b, cycle),
-    reserved, free: X.freeMoney(b.left, reserved), reserves, usualDay, runOutDays, predictionReady: dayIndex >= X.PACE_MIN_DAYS && usualDay > 0, pace, leak,
+    reserved, free: X.freeMoney(b.left, reserved), reserves, householdLeft, usualDay, runOutDays, predictionReady: dayIndex >= X.PACE_MIN_DAYS && usualDay > 0, pace, leak,
   };
 }
 

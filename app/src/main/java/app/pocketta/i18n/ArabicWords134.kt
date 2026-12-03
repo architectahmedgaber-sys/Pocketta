@@ -3,6 +3,9 @@ package app.pocketta.i18n
 /** Arabic for the texts added in 1.34 (free money, reserved money, gentle alerts, spending layers, decisions). "#" stands for a number. */
 object ArabicWords134 {
     val rules: List<Pair<Regex, String>> = listOf(
+        Regex("""(.+) took the biggest share\. A small cut there would keep the rest of the month calm\.""") to "@1 أخد أكبر حصة. تقليل بسيط فيه هيريّح باقي الشهر.",
+        Regex("""Most of it went to (.+), and (\d+) days were lighter than your usual day\.""") to "أغلبه راح على @1، و@2 أيام كانوا أخف من يومك المعتاد.",
+        Regex("""Your free money is used up by (.+)""") to "الحر خلص وعديته بـ @1",
         Regex("""After setting it apart: Available (.+)""") to "بعد الحجز: المتاح @1",
         Regex("""(.+) this month came to (.+), close to (.+)\.""") to "@1 الشهر ده وصلت @2، قريبة من @3.",
         Regex("""In ([A-Z]{3})""") to "بـ @1",
@@ -14,6 +17,30 @@ object ArabicWords134 {
     )
 
     val words: Map<String, String> = mapOf(
+        "Free" to "الحر",
+        "Free money" to "الفلوس الحرة",
+        "Free money used up" to "الحر خلص",
+        "over free" to "زيادة عن الحر",
+        "free" to "حر",
+        "# available" to "# متاح",
+        "days on track" to "يوم ماشي صح",
+        "Once a day, when your free money for the month runs out" to "مرة في اليوم، لما الحر بتاع الشهر يخلص",
+        "Your free money, the dollar and gold, and your week on Friday" to "الحر والدولار والدهب، وأسبوعك يوم الجمعة",
+        "Counted inside Reserved on Today. Groceries you add use this amount first." to "بيتحسب جوه المحجوز في الرئيسية. البقالة اللي بتضيفها بتخصم من المبلغ ده الأول.",
+        "Add your salary to see your available and free money" to "ضيف مرتبك عشان تشوف المتاح والحر",
+        "So it can show your available and free money" to "عشان يعرض لك المتاح والحر",
+        "🛒 Household shopping" to "🛒 مشتريات البيت",
+        "Groceries use it first" to "البقالة بتخصم منه الأول",
+        "Compare with Available" to "قارن مع «المتاح»",
+        "From Available to Everything I own" to "من «المتاح» لـ «فلوسي»",
+        "Net: #" to "الفرق: #",
+        "Net: +#" to "الفرق: +#",
+        "Net: −#" to "الفرق: −#",
+        "Your free money for this month is used up: skip anything you can wait on until the next salary." to "الحر بتاع الشهر ده خلص: أجّل أي حاجة تقدر تستناها لحد المرتب الجاي.",
+        "Tell me when my free money is used up" to "نبّهني لما الحر يخلص",
+        "Your free money is used up by #" to "الحر خلص وعديته بـ #",
+        "Your free money is used up by # EGP" to "الحر خلص وعديته بـ #",
+        "Your free money in a coloured card, with the dollar and gold" to "فلوسك الحرة في كارت ملوّن، مع الدولار والدهب",
         "Available until the end of the month" to "المتاح لحد آخر الشهر",
         "Income minus spending and commitments" to "الدخل ناقص المصروف والالتزامات",
         "# days left" to "فاضل # يوم",
