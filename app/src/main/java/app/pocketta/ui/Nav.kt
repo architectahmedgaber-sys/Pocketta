@@ -20,6 +20,8 @@ sealed interface Route {
         val day: Long = 0L,
         /** The bank-message card this came from (0 = none): it is cleared once the entry is saved. */
         val smsId: Int = 0,
+        /** Wallet to record it on (0 = the usual one). Used when matching a balance. */
+        val wallet: Long = 0L,
     ) : Route
     data object Income : Route
     data object Tags : Route
@@ -31,6 +33,10 @@ sealed interface Route {
     /** 1.34: this month split into fixed, essential and optional, plus which days you spend on and buying power. */
     data object Layers : Route
     data object Wealth : Route
+    /** 1.35: everyday spending so far against the same point of earlier months (a range). */
+    data object Trajectory : Route
+    /** 1.35: match a wallet with the real balance. */
+    data object Reconcile : Route
     /** "How was this worked out?": [tab] 0 Available, 1 Everything I own, 2 compare. */
     data class Explain(val tab: Int = 0) : Route
     data object Notifications : Route

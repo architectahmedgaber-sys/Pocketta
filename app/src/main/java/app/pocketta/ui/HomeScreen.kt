@@ -142,7 +142,9 @@ fun HomeScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 s.leak?.let { l -> LeakCard(l, cur, onClose = { scope.launch { repo.closeAlert("leak") } }, onDetails = { nav.open(Route.Layers) }) }
             }
 
-            if (b.budget > 0) ForecastCard(s, cur)
+            if (prefs.gentleAlerts) SuggestionCards(repo, prefs, s)
+
+            if (b.budget > 0) ForecastCard(s, cur, nav)
 
             // Two small numbers (the balance is already in the green card).
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -415,7 +417,7 @@ private fun GuideStep(n: Int, title: String, hint: String, done: Boolean, onClic
  * expected leftover, when the money runs out).
  */
 @Composable
-private fun ForecastCard(s: HomeState, cur: String) {
+private fun ForecastCard(s: HomeState, cur: String, nav: Nav) {
     val b = s.budget
     val status = Forecast.status(b.forecastDiff, b.budget)
     val color = when (status) {
@@ -464,6 +466,7 @@ private fun ForecastCard(s: HomeState, cur: String) {
         Text("Based on the middle of your days, without exceptional spending.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Gap(8)
         ForecastChart(s, color)
+        TextButton(onClick = { nav.open(Route.Trajectory) }) { Text("Compare with earlier months ›") }
     }
 }
 

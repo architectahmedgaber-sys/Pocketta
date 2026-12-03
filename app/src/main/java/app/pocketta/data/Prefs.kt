@@ -123,6 +123,11 @@ data class Prefs(
     val leakAlert: String = "",
     /** Dollar and gold prices saved once a day, to compare what was spent in dollars and gold. One device only. */
     val priceLog: List<app.pocketta.core.PriceSnap> = emptyList(),
+    /** 1.35: when each wallet was matched with the real balance or corrected (one device only). */
+    val reconciles: List<app.pocketta.core.ReconcileEntry> = emptyList(),
+    /** 1.35: repeat suggestions the person dismissed ("key|amount"), and expenses they said are not exceptional (one device only). */
+    val repeatDismissed: Set<String> = emptySet(),
+    val exceptionalDismissed: Set<Long> = emptySet(),
 ) {
     fun rateOf(currency: String): Double =
         if (currency == baseCurrency) 1.0 else rates[currency] ?: (if (autoRates) onlineRates[currency] else null) ?: 1.0
@@ -230,6 +235,9 @@ data class Prefs(
                 paceAlert = m["paceAlert"].orEmpty(),
                 leakAlert = m["leakAlert"].orEmpty(),
                 priceLog = app.pocketta.core.Power.parse(m["priceLog"].orEmpty()),
+                reconciles = app.pocketta.core.Reconcile.parse(m["reconciles"].orEmpty()),
+                repeatDismissed = m["repeatDismissed"].orEmpty().split('\n').filter { it.isNotBlank() }.toSet(),
+                exceptionalDismissed = m["exceptionalDismissed"].orEmpty().split(',').mapNotNull { it.trim().toLongOrNull() }.toSet(),
             )
         }
 

@@ -122,6 +122,12 @@ data class HomeState(
     val leak: app.pocketta.core.Leak? = null,
 )
 
+/** 1.35: the spending path. [pins] are the days (1-based) of exceptional spending this month; [lastSamePoint] is the previous full month at the same day. */
+data class TrajectoryView(
+    val result: app.pocketta.core.Trajectory.Result, val cycleStart: Long, val cycleLength: Int,
+    val exceptional: Double, val pins: List<Int>, val lastSamePoint: Double?, val left: Double,
+)
+
 /** A reserve with what was already really spent from it. */
 data class ReserveView(val reserve: app.pocketta.core.Reserve, val matched: Double, val remaining: Double, val categoryName: String?)
 
@@ -855,6 +861,121 @@ class Repo private constructor(private val app: Context) {
 
     /** What the home screen would show if [r] were added: used by the add screen's preview. */
     suspend fun reserveCategories(): List<Category> = dao.categories().filter { !it.archived && it.kind == TxType.EXPENSE && it.parentId == null }
+
+    // ----- 1.35: spending path, matching a wallet, suggestions -----
+
+    /** Everyday spending: no bills, instalments, loans, piggy, spread bills or exceptional ones. */
+    private fun isEveryday(t: Txn) = t.type == TxType.EXPENSE && !t.spread && t.source == Source.NONE && !t.exceptional
+
+    suspend fun trajectory(today: LocalDate = LocalDate.now()): TrajectoryView {
+        val p = prefs()
+        val cycle = CycleMath.cycleFor(today, p.cycleStart)
+        val all = dao.allTxns()
+        val first = all.minOfOrNull { it.epochDay }
+        val t0 = today.toEpochDay()
+        val every = all.filter { isEveryday(it) }
+        fun perDay(c: Cycle) = every.filter { it.epochDay >= c.start.toEpochDay() && it.epochDay < c.nextStart.toEpochDay() }
+            .groupBy { it.epochDay }.mapValues { e -> e.value.sumOf { it.base } }
+        val past = ArrayList<app.pocketta.core.PastCycle>()
+        var c = cycle
+        repeat(12) {
+            c = c.previous(p.cycleStart)
+            val pc = app.pocketta.core.PastCycle(c.start.toEpochDay(), c.lengthDays, perDay(c))
+            if (app.pocketta.core.Trajectory.isFull(pc, first, t0)) past.add(0, pc)
+        }
+        val result = app.pocketta.core.Trajectory.compute(cycle.start.toEpochDay(), cycle.lengthDays, t0, perDay(cycle), past)
+        val exceptional = all.filter {
+            it.type == TxType.EXPENSE && !it.spread && it.source == Source.NONE && it.exceptional &&
+                it.epochDay >= cycle.start.toEpochDay() && it.epochDay <= t0
+        }
+        val pins = exceptional.map { it.epochDay - cycle.start.toEpochDay() + 1 }.map { it.toInt() }
+        // The earlier month at the same point (for the plain comparison while there is not enough history).
+        val dayIndex = result.dayIndex
+        val prev = past.lastOrNull()
+        val prevSame = prev?.let { pc -> app.pocketta.core.Trajectory.cumulative(pc.startDay, pc.length, pc.perDay).let { cum -> cum.getOrNull(dayIndex - 1) ?: cum.lastOrNull() } }
+        val left = home(today).budget.left
+        return TrajectoryView(result, cycle.start.toEpochDay(), cycle.lengthDays, exceptional.sumOf { it.base }, pins, prevSame, left)
+    }
+
+    suspend fun walletBalance(walletId: Long, today: LocalDate = LocalDate.now()): Double {
+        val p = prefs()
+        val last = today.toEpochDay()
+        var total = dao.wallets().firstOrNull { it.id == walletId }?.let { it.opening * p.rateOf(it.currency) } ?: 0.0
+        for (t in dao.allTxns()) if (t.epochDay <= last) when (t.type) {
+            TxType.EXPENSE -> if (t.walletId == walletId) total -= t.base
+            TxType.INCOME -> if (t.walletId == walletId) total += t.base
+            TxType.TRANSFER -> { if (t.walletId == walletId) total -= t.base; if (t.toWalletId == walletId) total += t.base }
+        }
+        return total
+    }
+
+    /** Records on this wallet from its last match (or the last 30 days) until today. */
+    suspend fun reconcileRecords(walletId: Long, today: LocalDate = LocalDate.now()): List<Txn> {
+        val last = app.pocketta.core.Reconcile.lastDay(prefs().reconciles, walletId)
+        val mine = dao.allTxns().filter { it.walletId == walletId || it.toWalletId == walletId }
+        return app.pocketta.core.Reconcile.since(mine, last, today.toEpochDay(), { it.epochDay })
+    }
+
+    private suspend fun logReconcile(e: app.pocketta.core.ReconcileEntry) {
+        dao.put(SettingRow("reconciles", app.pocketta.core.Reconcile.format(app.pocketta.core.Reconcile.add(prefs().reconciles, e))))
+    }
+
+    /** The balance already matches (or a missing record was added): only write it down. */
+    suspend fun reconcileMatched(walletId: Long, kind: String = app.pocketta.core.Reconcile.MATCH, today: LocalDate = LocalDate.now()) {
+        logReconcile(app.pocketta.core.ReconcileEntry(today.toEpochDay(), walletId, kind, 0.0))
+        changed()
+    }
+
+    /**
+     * An explicit fix: the wallet's balance becomes [actual] (in the main currency). It is not spending and not income,
+     * so nothing in the month, the pace or the range changes. Written in the match log with its amount.
+     */
+    suspend fun reconcileAdjust(walletId: Long, actual: Double, note: String, today: LocalDate = LocalDate.now()) {
+        val p = prefs()
+        val w = dao.wallets().firstOrNull { it.id == walletId } ?: return
+        val delta = actual - walletBalance(walletId, today)
+        if (app.pocketta.core.Reconcile.isMatched(delta)) { reconcileMatched(walletId, today = today); return }
+        dao.updateWallet(w.copy(opening = w.opening + delta / p.rateOf(w.currency)))
+        logReconcile(app.pocketta.core.ReconcileEntry(today.toEpochDay(), walletId, app.pocketta.core.Reconcile.ADJUST, delta, note))
+        changed()
+    }
+
+    /** Bills and reserves already there, so the same thing is not suggested twice. */
+    suspend fun repeatSuggestions(today: LocalDate = LocalDate.now()): List<app.pocketta.core.RepeatSuggestion> {
+        val p = prefs()
+        val obs = dao.allTxns().filter { isEveryday(it) && it.note.isNotBlank() }.map { app.pocketta.core.Obs(it.epochDay, it.base, it.note, it.categoryId) }
+        val bills = dao.bills().map { app.pocketta.core.KnownItem(it.name, it.categoryId, it.amount * p.rateOf(it.currency)) }
+        val reserves = p.reserves.filter { !it.done }.map { app.pocketta.core.KnownItem(it.name, it.categoryId, it.amount) }
+        return app.pocketta.core.Recurring.detect(obs, bills, reserves, p.repeatDismissed, today.toEpochDay())
+    }
+
+    suspend fun dismissRepeat(s: app.pocketta.core.RepeatSuggestion) {
+        val next = (prefs().repeatDismissed + app.pocketta.core.Recurring.dismissKey(s)).toList().takeLast(200)
+        dao.put(SettingRow("repeatDismissed", next.joinToString("\n")))
+        changed()
+    }
+
+    /** The newest recent expense that looks exceptional and was not decided yet, with how many usual days it is. */
+    suspend fun exceptionalSuggestion(today: LocalDate = LocalDate.now()): Pair<Txn, app.pocketta.core.Unusual.Verdict>? {
+        val p = prefs()
+        val t0 = today.toEpochDay()
+        val all = dao.allTxns()
+        val every = all.filter { isEveryday(it) }
+        val candidates = every.filter { it.epochDay in (t0 - 3)..t0 && it.id !in p.exceptionalDismissed }.sortedByDescending { it.id }
+        for (t in candidates) {
+            val perDay = every.filter { it.id != t.id && it.epochDay < t.epochDay }.groupBy { it.epochDay }.mapValues { e -> e.value.sumOf { it.base } }
+            app.pocketta.core.Unusual.check(t.base, t.epochDay, perDay)?.let { return t to it }
+        }
+        return null
+    }
+
+    suspend fun markExceptional(t: Txn, yes: Boolean) {
+        if (yes) saveTxn(t.copy(exceptional = true))
+        else {
+            dao.put(SettingRow("exceptionalDismissed", (prefs().exceptionalDismissed + t.id).toList().takeLast(300).joinToString(",")))
+            changed()
+        }
+    }
 
     // ----- Gentle alerts -----
 
