@@ -3,6 +3,25 @@
 import { DICT, MONTHS, DAYS, RULES } from './ar-dict.js';
 
 const EXTRA = {
+  "Examples: taxi 80 · coffee 100 · rent 4000 on the 1st": "أمثلة: «تاكسي 80» · «coffee 100» · «إيجار 4000 أول الشهر»",
+  "Optional details": "تفاصيل اختيارية",
+  "Need or want, tags, one-off, how and where": "ضروري ولا رفاهية، وسوم، استثنائي، دفعت إزاي وفين",
+  "Review before saving": "راجع قبل الحفظ",
+  "Save and add another": "احفظ وأضف تاني",
+  "Write what you spent first": "اكتب الأول صرفت إيه",
+  "This month in layers": "الشهر في ٣ طبقات",
+  "Actual spending": "صرف فعلي",
+  "Fixed commitments": "التزامات ثابتة",
+  "Everyday spending so far": "صرفك العادي لحد دلوقتي",
+  "Set apart for what is coming": "محجوز للي جاي",
+  "What is left to spend": "لسه ما اتحجزش",
+  "More insights ›": "رؤى أكتر ›",
+  "Hide insights": "إخفاء الرؤى",
+  "By status": "بالحالة",
+  "By provider": "بالجهة",
+  "Calendar and coming months": "التقويم والشهور الجاية",
+  "Coming in 5 days": "قريب (لحد ٥ أيام)",
+  "Later this month": "لسه",
   // 1.37 redesign
   "Free this month": "الحر هذا الشهر",
   "Spend it without touching bills or reserved money": "تصرفه من غير ما تلمس الالتزامات ولا المحجوز",

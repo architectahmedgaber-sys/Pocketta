@@ -11,7 +11,7 @@ import * as X from './extras.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = '1.37.1'; // overwritten from version.txt at publish time (pages.yml)
+const VERSION = '1.38.0'; // overwritten from version.txt at publish time (pages.yml)
 
 const ICON = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -35,6 +35,7 @@ const LINE = {
   commit: 'M9 6h11 M9 12h11 M9 18h11 M3.5 6l1.5 1.5L7 5 M3.5 12l1.5 1.5L7 11 M3.5 18l1.5 1.5L7 17',
   assistant: 'M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z M19 16v4 M17 18h4',
   more: 'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 14h6v6h-6z',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
   info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M12 11v6 M12 7.5v.5',
   search: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14z M20 20l-4-4',
   wallet: 'M3 7a2 2 0 0 1 2-2h13v4 M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z M16 14.5h.5',
@@ -1088,22 +1089,9 @@ function spend() {
     <button class="btn text" data-act="open" data-r="searchPage">Search</button>
     <button class="btn text" data-act="open" data-r="reportPage">Report ›</button>
     ${spent > 0 ? `<button class="btn text" data-act="share-month">Share</button>` : ''}</div>
-    ${monthSummary(cycle)}
-    <div class="two">${card(label('Spent') + `<div class="big">${money(spent)}</div>`)}${card(label('Income') + `<div class="big good-t">${money(income)}</div>`)}</div>
+    ${monthSummary(cycle, spent, income)}
     ${saved > 0 ? card(label('Put in piggy bank') + `<div class="big piggy-t">🐷 ${money(saved)}</div><div class="small">Counted against what is left, but not as everyday spending.</div>`) : ''}`;
   if (perList.length) {
-    html += donutCard(perList.map(([k, v]) => [nameOf(k), v, limitOf(k)]), spent);
-    html += needWantCard(X.needWantSplit(exp.map((t) => [t.need || '', R.base(t)])));
-    const sums = {};
-    for (const t of exp) sums[t.epochDay] = (sums[t.epochDay] || 0) + R.base(t);
-    const vals = []; for (let d = cycle.start; d < cycle.nextStart; d++) vals.push(sums[d] || 0);
-    html += daysCard(vals);
-    html += compareCard(perList.slice(0, 5).map(([k, v]) => [nameOf(k), v, prevPer[k] || 0]));
-    html += trendCard(cycle, spent);
-    const bs = X.budgetsSummary(R.limitedCategorySpend(cycle.start));
-    if (bs.total > 0) {
-      html += card(label('Budgets') + `<div class="row-flex"><div class="grow mid">${bs.total} categories</div>${bs.ok > 0 ? pill(`${bs.ok} on track`, 'good') : ''}${bs.near > 0 ? pill(`${bs.near} close`, 'warn') : ''}${bs.over > 0 ? pill(`${bs.over} over`, 'bad') : ''}</div>`);
-    }
     ui.spendOpen = ui.spendOpen || {};
     const sorted = (list) => list.slice().sort((x, y) => y.epochDay - x.epochDay || y.createdAt - x.createdAt);
     html += card(label('By category · tap to open') + perList.map(([k, total]) => {
@@ -1118,13 +1106,30 @@ function spend() {
         ${open ? sorted(mine).map(txnRow).join('') + (k !== 'none' ? `<button class="btn text" data-act="open-catmonth" data-key="c:${k}">Details ›</button>` : '') : ''}</div>`;
     }).join(''));
   }
+  if (perList.length) {
+    html += `<button class="btn text" data-act="toggle-insights">${ui.insights ? 'Hide insights' : 'More insights ›'}</button>`;
+  }
+  if (perList.length && ui.insights) {
+    html += donutCard(perList.map(([k, v]) => [nameOf(k), v, limitOf(k)]), spent);
+    html += needWantCard(X.needWantSplit(exp.map((t) => [t.need || '', R.base(t)])));
+    const sums = {};
+    for (const t of exp) sums[t.epochDay] = (sums[t.epochDay] || 0) + R.base(t);
+    const vals = []; for (let d = cycle.start; d < cycle.nextStart; d++) vals.push(sums[d] || 0);
+    html += daysCard(vals);
+    html += compareCard(perList.slice(0, 5).map(([k, v]) => [nameOf(k), v, prevPer[k] || 0]));
+    html += trendCard(cycle, spent);
+    const bs = X.budgetsSummary(R.limitedCategorySpend(cycle.start));
+    if (bs.total > 0) {
+      html += card(label('Budgets') + `<div class="row-flex"><div class="grow mid">${bs.total} categories</div>${bs.ok > 0 ? pill(`${bs.ok} on track`, 'good') : ''}${bs.near > 0 ? pill(`${bs.near} close`, 'warn') : ''}${bs.over > 0 ? pill(`${bs.over} over`, 'bad') : ''}</div>`);
+    }
+  }
   html += `<div class="pad"><input class="search" id="spend-search" type="search" placeholder="Search notes and categories" value="${esc(ui.spendSearch)}"></div>
     <div id="spend-list">${spendList(txns)}</div>${txns.length ? timelineCard(txns) : ''}<div class="spacer"></div>` + fab('Add', 'open', 'data-r="add"');
   return html;
 }
 
 /** Income against commitments for a month, then every income and commitment of that month by date. */
-function monthSummary(cycle) {
+function monthSummary(cycle, spent = 0, incomeNow = 0) {
   const { out } = commitItems(-ui.spendOffset);
   const items = out.slice();
   for (const t of R.data.txns) if (t.type === 'INCOME' && t.source === 'LOAN' && cycle.contains(t.epochDay)) {
@@ -1135,8 +1140,18 @@ function monthSummary(cycle) {
   const commits = items.filter((i) => !i.incoming).reduce((a, i) => a + i.amount, 0);
   const left = items.filter((i) => !i.incoming && !i.paid).reduce((a, i) => a + i.amount, 0);
   const today = C.todayEpoch();
-  let html = card(label(ui.spendOffset < 0 ? 'Planned for this month' : 'Income and commitments') +
-    `<div class="mini3" style="gap:8px"><div><div class="small">Income</div><b class="good-t">${money(income)}</b></div><div><div class="small">Commitments</div><b>${money(commits)}</b></div><div><div class="small">Still to pay</div><b>${money(left)}</b></div></div>`);
+  // The month in layers: what was really spent, the fixed commitments, what is reserved and what is still free.
+  const paidSum = commits - left;
+  const h = ui.spendOffset === 0 ? R.home() : null;
+  const rows = [['Actual spending', 'Everyday spending so far', spent, 'var(--primary)'],
+    ['Fixed commitments', `Paid ${money(paidSum)} · ${money(left)} left`, commits, 'var(--info)']];
+  if (h) { rows.push(['Reserved', 'Set apart for what is coming', h.reserved, 'var(--warn)']); rows.push(['Free', 'What is left to spend', h.free, 'var(--outline-v)']); }
+  const tot = rows.reduce((a, r) => a + Math.max(r[2], 0), 0);
+  let html = card(label(ui.spendOffset < 0 ? 'Planned for this month' : 'This month in layers') +
+    (tot > 0 ? `<div class="stack">${rows.filter((r) => r[2] > 0).map((r) => `<i style="flex:${r[2] / tot};background:${r[3]}"></i>`).join('')}</div>` : '') +
+    rows.map((r) => `<div class="row-flex line"><span class="dot" style="background:${r[3]}"></span><div class="grow"><b>${esc(r[0])}</b><div class="small">${esc(r[1])}</div></div><b>${money(r[2])}</b></div>`).join('') +
+    `<div class="small">Income ${money(income)}</div>`);
+  html += card(`<div class="row-flex"><div class="grow"><b>Spending path</b><div class="small">Everyday spending so far against earlier months, as a range</div></div><span class="chev">›</span></div>`, 'tap', 'data-act="open" data-r="trajectoryPage"');
   html += `<div class="link-row"><button class="btn text" data-act="open" data-r="monthPlanPage">Month plan ›</button><button class="btn text" data-act="open" data-r="goalsPage">Goals ›</button><button class="btn text" data-act="open" data-r="piggyPage">Piggy bank ›</button></div>`;
   return html;
 }
@@ -1493,6 +1508,9 @@ function add(c) {
   const otherDay = st.showDate || (st.date !== today && st.date !== today - 1);
   const recent = !editing && st.type === 'EXPENSE' ? R.recentItems() : [];
   const favs = !editing && st.type === 'EXPENSE' ? R.suggestions() : [];
+  const writing = !editing && st.type !== 'PIGGY' && st.type !== 'TRANSFER' && st.step === 'write';
+  const simple = !editing && st.type !== 'PIGGY' && st.type !== 'TRANSFER';
+  const hid = (on) => (on ? ' hidden' : '');
   const showPad = true; // the phone's own keyboard, always: no custom keypad
   const goals = [[-1, 'General piggy bank']].concat(s.goalAmount > 0 ? [[0, s.goalName || 'My goal']] : [], (s.goals || []).map((g) => [g.id, g.name]));
   return `${topbar(title, editing ? `<button class="icon-btn" data-act="del-txn" aria-label="Delete">${icon('del')}</button>` : '')}
@@ -1501,24 +1519,30 @@ function add(c) {
     ${favs.length ? `<div class="small">Your usual: tap to add, hold to remove</div><div class="chips favs">${favs.map((g, i) => `<button type="button" class="chip" data-act="fav-add" data-i="${i}">${esc(g.note)} ${C.fmt(g.amount)}</button>`).join('')}</div>` : ''}
     <div class="small" id="intent"></div>
     ${chips('type', types, st.type, 'seg')}
-    <div class="amount" id="amt"></div><div class="small" id="qnote"></div>
+    <div${hid(writing)}><div class="amount" id="amt"></div><div class="small" id="qnote"></div></div>
+    ${writing ? `<div class="small">${esc(tr('Examples: taxi 80 · coffee 100 · rent 4000 on the 1st'))}</div>` : ''}
     ${showPad ? `<label class="field"><span>Amount</span>
-      <div class="input-wrap"><input id="quick" name="quick" value="${esc(st.input)}" placeholder="0" autocomplete="off" enterkeyhint="next" inputmode="decimal"></div></label>`
+      <div class="input-wrap"><input id="quick" name="quick" value="${esc(st.input)}" placeholder="0" autocomplete="off" enterkeyhint="next" inputmode="decimal"></div></label>`.replace('<label class="field">', `<label class="field"${hid(writing)}>`)
       : ''}
     ${piggy ? '' : field('note', editing ? (income ? 'What is it?' : 'What did you buy?') : 'Type it', st.noteField, { ph: editing ? '' : 'koshary 60 · salary 9000 · lent Sam 500' })}
     ${recent.length ? `<div class="small">Bought before: tap one</div><div class="chips recent">${recent.map((r, i) => `<button type="button" class="chip" data-act="recent-pick" data-i="${i}">${esc(r.note)} · ${C.fmt(r.amount)}</button>`).join('')}</div>` : ''}
-    <div id="cats"></div>
+    <div id="cats"${hid(writing)}></div>
     <div id="borrow"></div>
     ${piggy ? label('Goes to') + chips('goal', goals, st.goal ?? -1) + field('note', 'Note (optional)', st.noteField) : ''}
+    <div${hid(writing)}>
     ${R.currencies().length > 1 ? label('Currency') + chips('currency', R.currencies().map((x) => [x, x]), st.currency) + `<div class="small" id="conv"></div>` : ''}
     ${label('Date')}${chips('day', [[today, 'Today'], [today - 1, 'Yesterday'], ['other', 'Other day']], otherDay ? 'other' : st.date)}
     ${otherDay ? dateField('date', 'Pick a day', st.date) : `<input type="hidden" name="date" value="${C.isoOf(st.date)}">`}
+    ${simple ? `<div class="opt-toggle" data-act="add-opt"><div class="grow"><b>${esc(tr('Optional details'))}</b><div class="small">${esc(tr('Need or want, tags, one-off, how and where'))}</div></div><span>${st.optOpen ? '⌃' : '⌄'}</span></div>` : ''}
+    <div${hid(simple && !st.optOpen)} class="opt-box">
     ${!piggy && st.type === 'EXPENSE' ? `<label class="switch-row"><span>Exceptional (one-off)<span class="small">A big one-off, like a trip or a repair. It still comes off your balance, but it is left out of your usual pace and the "money runs out" guess.</span></span><input type="checkbox" name="exceptional" ${st.exceptional ? 'checked' : ''}></label>` : ''}
     ${piggy ? '' : tagField(st.tags)}
     ${!piggy && af.need && st.type === 'EXPENSE' ? label('Need or want?') + chips('need', [['NEED', 'Need'], ['WANT', 'Want']], st.need || '') : ''}
     ${!piggy && af.how ? label(income ? 'Received how?' : 'Paid how?') + chips('how', [['CASH', 'Cash'], ['CARD', 'Card'], ['WALLET', 'Mobile wallet']], st.how || '') : ''}
     ${!piggy && af.where ? field('where', income ? 'Came from' : 'Where', st.where || '', { ph: income ? 'who or what' : 'shop or place' }) : ''}
-    <button class="btn filled wide" data-act="save-txn">${piggy ? 'Save in piggy bank' : 'Save'}</button>
+    </div></div>
+    ${writing ? `<button class="btn filled wide" data-act="add-review">${esc(tr('Review before saving'))}</button>`
+      : `<button class="btn filled wide" data-act="save-txn">${piggy ? 'Save in piggy bank' : 'Save'}</button>${simple ? `<button class="btn outline wide" data-act="save-txn-more">${esc(tr('Save and add another'))}</button>` : ''}`}
     <div class="spacer"></div>
   </main>`;
 }
@@ -1544,6 +1568,7 @@ function initAdd(c, t) {
   }
   if (c.amount) st.input = String(c.amount);
   if (c.wallet) st.walletId = c.wallet;
+  st.step = (c.amount || c.wallet || c.date != null || st.type === 'PIGGY') ? 'review' : 'write';
   return st;
 }
 
@@ -1590,7 +1615,7 @@ function addRefresh() {
   st.isBorrowed = isBorrowed;
 }
 
-function saveTxn() {
+function saveTxn(another = false) {
   const c = cur();
   const st = c.st;
   const root = $('#add');
@@ -1629,7 +1654,7 @@ function saveTxn() {
       ...($('[data-group="need"]', root) ? { need: chipVal(root, 'need') || '' } : {}), ...($('[data-group="how"]', root) ? { how: chipVal(root, 'how') || '' } : {}), ...($('[name="where"]', root) ? { where: val(root, 'where').trim() } : {}), categoryId: st.type === 'TRANSFER' ? null : st.categoryId, note, epochDay: st.date,
     });
     if (st.type === 'EXPENSE' && !c.id) checkOverBudget();
-    back();
+    if (another && !c.id) { delete c.st; render(); } else back();
     // Undo puts it back the way it was: a new entry is removed, an edited one gets its old values.
     if (saved) toastUndo('Saved', () => { if (oldCopy) R.saveTxn(oldCopy); else { const x = R.byId(R.data.txns, saved.id); if (x) R.deleteTxn(x); } });
     return;
@@ -1902,6 +1927,15 @@ function commitOverview() {
       <div class="row-main" ${open}><div class="row-title"><b>${esc(i.name)}</b></div><div class="row-sub ${late ? 'bad-t' : ''}">${esc(C.fmtWeekday(i.date))} · ${late ? 'Late · ' : ''}${esc(i.sub)}</div></div>
       <b class="${i.incoming ? 'good-t' : i.paid ? 'muted' : ''}">${i.incoming ? '+' : ''}${C.fmt(i.amount)}</b></div>`;
   };
+  const statusLine = (i) => {
+    const can = selectable(i, off), late = !i.paid && !i.incoming && i.date < today;
+    const open = i.kind === 'INCOME' ? '' : `data-act="commit-open" data-k="${i.kind}" data-id="${i.refId}"`;
+    return `<div class="row crow ${i.kind === 'INCOME' ? '' : 'tap'} ${i.paid ? 'paid' : ''}">
+      ${can ? `<button class="checkc" data-act="pay-one" data-key="${selKey(i)}" aria-label="Mark as paid">${licon('check', 22)}</button>` : `<span class="checkc ${i.paid ? 'on' : ''}">${licon('check', 22)}</span>`}
+      <button class="cbtn" data-act="commit-icon" data-k="${i.kind}" data-id="${i.refId}" data-name="${esc(i.name)}" aria-label="Change picture">${commitBadge(i, 38)}</button>
+      <div class="row-main" ${open}><div class="row-title"><b>${esc(i.name)}</b></div><div class="row-sub ${late ? 'bad-t' : ''}">${esc(C.fmtWeekday(i.date))} · ${late ? 'Late · ' : ''}${esc(i.sub)}</div></div>
+      <b class="${i.incoming ? 'good-t' : i.paid ? 'muted' : ''}">${i.incoming ? '+' : ''}${C.fmt(i.amount)}</b></div>`;
+  };
   // today / late card
   const dueNow = off === 0 ? all.filter((i) => selectable(i, 0) && i.date <= today) : [];
   let html = card(`${label(off === 0 ? 'Left to pay this month' : 'Commitments this month')}<div class="big hero-n">${money(off === 0 ? left : total)} ${base()}</div>
@@ -1914,7 +1948,8 @@ function commitOverview() {
     html += card(`<div><b>⚠ Due today or late</b></div><div class="small">${dueNow.length} ${dueNow.length === 1 ? 'payment' : 'payments'} · ${money(sum)} ${esc(base())}${lateN ? ` · ${lateN} late` : ''}</div>
       <div class="row-flex gap8 pad-t"><button class="btn filled" data-act="due-pay">Pay them all</button><button class="btn text" data-act="due-review">Review first</button></div>`, 'warn-c');
   }
-  html += commitOutlook(off);
+  html += `<div class="fchips"><button class="chip ${ui.cMode !== 'provider' ? 'on' : ''}" data-act="commit-mode" data-v="status">By status</button><button class="chip ${ui.cMode === 'provider' ? 'on' : ''}" data-act="commit-mode" data-v="provider">By provider</button><button class="chip ${ui.cCal ? 'on' : ''}" data-act="commit-mode" data-v="cal">Calendar and coming months</button></div>`;
+  if (ui.cCal) html += commitOutlook(off);
   const hint = off !== 0 ? 'This month is only for viewing. Go to "This month" to mark payments as paid.' : n > 0 ? 'Tick what you paid, then tap Mark as paid. Or tap Pay all on a group.' : '';
   if (hint) html += `<p class="small pad-t">${esc(hint)}</p>`;
   html += `<div class="fchips">${C.COMMIT_FILTERS.map(([v, l]) => `<button class="chip ${ui.cFilter === v ? 'on' : ''}" data-act="commit-filter" data-v="${v}">${l}</button>`).join('')}</div>`;
@@ -1932,7 +1967,7 @@ function commitOverview() {
     cells += `<button class="cal-d ${d === today ? 'today' : ''} ${ui.cDay === d ? 'sel' : ''}" data-act="commit-day" data-d="${d}"><span>${C.ymd(d).d}${spentDay ? '<i class="cal-dot"></i>' : ''}</span>
       <span class="cal-i">${its.slice(0, 2).map((i) => commitBadge(i, 17)).join('')}</span>${its.length > 2 ? `<small>+${its.length - 2}</small>` : ''}</button>`;
   }
-  html += card(`<div class="cal">${cells}</div>`);
+  if (ui.cCal) html += card(`<div class="cal">${cells}</div>`);
   if (ui.cDay != null) {
     html += `<div class="row-flex pad-t"><div class="grow small">Showing ${esc(C.fmtDay(ui.cDay))}</div><button class="btn text" data-act="commit-day" data-d="${ui.cDay}">Show all</button></div>
       <button class="btn tonal wide" data-act="commit-add-day" data-d="${ui.cDay}">Add expense on ${esc(C.fmtDay(ui.cDay))}</button>`;
@@ -1951,7 +1986,16 @@ function commitOverview() {
   const paidAll = shown.filter((i) => i.paid && i.kind !== 'INCOME');
   const incomes = shown.filter((i) => i.kind === 'INCOME');
   if (!glist.length && !paidAll.length) html += '<p class="empty">Nothing here.</p>';
-  for (const g of glist) {
+  if (ui.cMode !== 'provider') {
+    const openL = shown.filter((i) => !i.paid && i.kind !== 'INCOME' && !i.incoming).sort((x, y) => x.date - y.date);
+    const late = off === 0 ? openL.filter((i) => i.date < today) : [];
+    const soon = off === 0 ? openL.filter((i) => i.date >= today && i.date <= today + 5) : [];
+    const later = openL.filter((i) => !late.includes(i) && !soon.includes(i));
+    for (const [t, cls, list] of [['Late', 'late', late], ['Coming in 5 days', 'soon', soon], ['Later this month', 'later', later]]) {
+      if (list.length) html += `<div class="statushead ${cls}"><span class="cnt">${list.length}</span><span class="grow">${esc(t)}</span><span class="small">${money(list.reduce((a, i) => a + i.amount, 0))}</span></div>` + list.map(statusLine).join('');
+    }
+  }
+  for (const g of (ui.cMode !== 'provider' ? [] : glist)) {
     g.items.sort((x, y) => x.date - y.date);
     const gTotal = g.items.reduce((a, i) => a + i.amount, 0);
     const paidIn = all.filter((i) => i.paid && i.gk === g.key && !i.incoming).reduce((a, i) => a + i.amount, 0);
@@ -1974,7 +2018,7 @@ function commitOverview() {
     const open = ui.cOpen.paid;
     html += `<div class="cgrp paid-g"><div class="cg-h"><div class="row-main tap" data-act="cg-toggle" data-g="paid"><div class="row-title"><b>Paid</b></div><div class="row-sub">${paidAll.length} ${paidAll.length === 1 ? 'payment' : 'payments'} · ${money(paidAll.reduce((a, i) => a + i.amount, 0))}</div></div>
       <button class="icon-btn" data-act="cg-toggle" data-g="paid" aria-label="Open or close">${open ? '⌃' : '⌄'}</button></div>
-      ${open ? C.commitDone(paidAll).map(line).join('') : ''}</div>`;
+      ${open ? C.commitDone(paidAll).map(ui.cMode !== 'provider' ? statusLine : line).join('') : ''}</div>`;
   }
   if (incomes.length) html += `<div class="day-h">Income</div>` + incomes.map(line).join('');
   const picked = all.filter((i) => selectable(i, off) && sel(i));
@@ -3046,7 +3090,7 @@ function afterRender(c) {
     if (!c.id && !c.focused) { c.focused = true; setTimeout(() => q.focus(), 60); }
     q.addEventListener('input', () => { c.st.input = q.value; addRefresh(); });
     q.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (nf) nf.focus(); else saveTxn(); } });
-    nf?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); saveTxn(); } });
+    nf?.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); if (c.st.step === 'write') actions['add-review'](); else saveTxn(); } });
     holdToRemove();
     $('[name="date"]')?.addEventListener('change', (e) => { const d = C.fromIso(e.target.value); if (d != null) { c.st.date = d; } });
     $('[name="note"]')?.addEventListener('input', (e) => { c.st.noteField = e.target.value; addRefresh(); });
@@ -3130,6 +3174,9 @@ const actions = {
   'toggle-theme': () => R.setSetting('theme', isDark() ? 'LIGHT' : 'DARK'),
   'apply-update': () => location.reload(),
   'toggle-details': () => { ui.details = !ui.details; render(); },
+  'commit-mode': (el) => { const v = el.dataset.v; if (v === 'cal') ui.cCal = !ui.cCal; else ui.cMode = v; render(); },
+  'pay-one': (el) => paySingle(el.dataset.key),
+  'toggle-insights': () => { ui.insights = !ui.insights; render(); },
   'toggle-more': () => { ui.more = !ui.more; render(); },
   'hide-guide': () => { ui.hideGuide = true; try { localStorage.setItem('pocketta-hide-guide', '1'); } catch { /* fine */ } render(); },
   'qa-add': () => quickSubmit(),
@@ -3256,6 +3303,9 @@ const actions = {
     if (group === 'lang') { R.S().lang = el.dataset.val; R.changed(); setTimeout(() => location.reload(), 250); }
   },
   'save-txn': () => saveTxn(),
+  'save-txn-more': () => saveTxn(true),
+  'add-review': () => { const c = cur(); const root = $('#add'); c.st.noteField = val(root, 'note'); c.st.input = val(root, 'quick') || c.st.input; if (!c.st.noteField.trim() && !c.st.input) return toast('Write what you spent first'); c.st.step = 'review'; render(); },
+  'add-opt': () => { const c = cur(); c.st.optOpen = !c.st.optOpen; c.st.noteField = val($('#add'), 'note'); render(); },
   'recent-pick': (el) => {
     const c = cur(), r = R.recentItems()[+el.dataset.i];
     if (!r || c.r !== 'add') return;

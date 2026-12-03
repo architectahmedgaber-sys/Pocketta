@@ -36,4 +36,5 @@ object LineIcons {
     val Doc = make("doc", "M6 3h9l4 4v14H6z M14 3v5h5 M9 13h7 M9 17h7")
     val Coins = make("coins", "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z M9 9.5c0-1 1-1.5 3-1.5s3 .5 3 1.5-1 1.5-3 1.5-3 .5-3 1.5 1 1.5 3 1.5 3-.5 3-1.5")
     val Repeat = make("repeat", "M4 11V9a3 3 0 0 1 3-3h13 M17 3l3 3-3 3 M20 13v2a3 3 0 0 1-3 3H4 M7 21l-3-3 3-3")
+    val Check = make("check", "M5 12.5l4.5 4.5L19 7.5")
 }
