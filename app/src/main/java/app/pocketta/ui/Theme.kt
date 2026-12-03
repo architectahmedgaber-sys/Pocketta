@@ -25,30 +25,31 @@ import app.pocketta.i18n.Tr
 // Design tokens of the new look: one deep green, one gold accent used sparingly, white cards with a hairline border.
 // Muted text is a little darker than the mock-up's #7B827D so it stays at 4.5:1 or more on every surface.
 private val LightFallback = lightColorScheme(
-    primary = Color(0xFF17493A), onPrimary = Color(0xFFF4EFE3),
-    primaryContainer = Color(0xFFEFEADD), onPrimaryContainer = Color(0xFF17493A),
-    secondary = Color(0xFF17493A), onSecondary = Color(0xFFF4EFE3),
-    secondaryContainer = Color(0xFFEFEADD), onSecondaryContainer = Color(0xFF17493A),
-    tertiary = Color(0xFF8A6A2C), tertiaryContainer = Color(0xFFFBF5E8), onTertiaryContainer = Color(0xFF4F3B12),
-    background = Color(0xFFF7F5F0), onBackground = Color(0xFF1B1F1D),
-    surface = Color(0xFFF7F5F0), onSurface = Color(0xFF1B1F1D),
-    surfaceVariant = Color(0xFFEFEADD), onSurfaceVariant = Color(0xFF5C645F),
-    surfaceContainer = Color(0xFFFFFFFF), surfaceContainerHigh = Color(0xFFFFFFFF), surfaceContainerHighest = Color(0xFFEFEADD),
-    outline = Color(0xFF8C8F86), outlineVariant = Color(0xFFE8E4DA),
-    error = Color(0xFFB3402F), errorContainer = Color(0xFFF8E3DE), onErrorContainer = Color(0xFF6B1F14),
+    primary = Color(0xFF1F5C48), onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFDCEBE3), onPrimaryContainer = Color(0xFF1F5C48),
+    secondary = Color(0xFF1F5C48), onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFDCEBE3), onSecondaryContainer = Color(0xFF1F5C48),
+    tertiary = Color(0xFF8F6A1C), tertiaryContainer = Color(0xFFF6EBD0), onTertiaryContainer = Color(0xFF5A4210),
+    background = Color(0xFFF6F4EE), onBackground = Color(0xFF1B2420),
+    surface = Color(0xFFF6F4EE), onSurface = Color(0xFF1B2420),
+    surfaceVariant = Color(0xFFEFEBE0), onSurfaceVariant = Color(0xFF5B665F),
+    surfaceContainer = Color(0xFFFFFFFF), surfaceContainerHigh = Color(0xFFFFFFFF), surfaceContainerHighest = Color(0xFFEFEBE0),
+    outline = Color(0xFF7C867F), outlineVariant = Color(0xFFE3DECF),
+    // Late is terracotta, not an alarm red.
+    error = Color(0xFFA9442E), errorContainer = Color(0xFFF6DDD6), onErrorContainer = Color(0xFF6B2415),
 )
 private val DarkFallback = darkColorScheme(
-    primary = Color(0xFF8DD5B3), onPrimary = Color(0xFF0B2A20),
-    primaryContainer = Color(0xFF1C5946), onPrimaryContainer = Color(0xFFE9E5DA),
-    secondary = Color(0xFFB4CCBF), onSecondary = Color(0xFF20352B),
-    secondaryContainer = Color(0xFF1F2924), onSecondaryContainer = Color(0xFFD0E8DB),
-    tertiary = Color(0xFFE6C98C), tertiaryContainer = Color(0xFF2A2314), onTertiaryContainer = Color(0xFFE6C98C),
-    background = Color(0xFF0B100E), onBackground = Color(0xFFE9E5DA),
-    surface = Color(0xFF0B100E), onSurface = Color(0xFFE9E5DA),
-    surfaceVariant = Color(0xFF1F2924), onSurfaceVariant = Color(0xFF9AA59F),
-    outline = Color(0xFF5E6B64), outlineVariant = Color(0xFF1F2924),
-    surfaceContainer = Color(0xFF131A17), surfaceContainerHigh = Color(0xFF131A17), surfaceContainerHighest = Color(0xFF1F2924),
-    error = Color(0xFFE88A7B), errorContainer = Color(0xFF4A1F18), onErrorContainer = Color(0xFFF8E3DE),
+    primary = Color(0xFF7FCBA8), onPrimary = Color(0xFF0B2A20),
+    primaryContainer = Color(0xFF1E3A2F), onPrimaryContainer = Color(0xFFBFE6D3),
+    secondary = Color(0xFF7FCBA8), onSecondary = Color(0xFF0B2A20),
+    secondaryContainer = Color(0xFF1E3A2F), onSecondaryContainer = Color(0xFFBFE6D3),
+    tertiary = Color(0xFFE3C27C), tertiaryContainer = Color(0xFF2A2314), onTertiaryContainer = Color(0xFFE3C27C),
+    background = Color(0xFF0E1411), onBackground = Color(0xFFE9E6DB),
+    surface = Color(0xFF0E1411), onSurface = Color(0xFFE9E6DB),
+    surfaceVariant = Color(0xFF202B26), onSurfaceVariant = Color(0xFF9DAAA2),
+    outline = Color(0xFF66746C), outlineVariant = Color(0xFF2A3731),
+    surfaceContainer = Color(0xFF17201C), surfaceContainerHigh = Color(0xFF17201C), surfaceContainerHighest = Color(0xFF202B26),
+    error = Color(0xFFEE9B87), errorContainer = Color(0xFF3A1F18), onErrorContainer = Color(0xFFF6DDD6),
 )
 
 private val Shapes24 = Shapes(
@@ -85,21 +86,23 @@ private fun calmTypography(): Typography {
 /** True while the dark theme is showing (the phone's setting, or the choice made in Settings). */
 val LocalDark = staticCompositionLocalOf { false }
 
-val Warn @Composable get() = if (LocalDark.current) Color(0xFFFFB871) else Color(0xFF9A5B00)
+val Warn @Composable get() = if (LocalDark.current) Color(0xFFF0C26B) else Color(0xFF8A5A08)
 /** Soft chip fill, and the notice fill with its border. */
 val NoticeBorder = Color(0xFFE6D3A6)
-val GoldLight = Color(0xFFE6C98C)
+val GoldLight = Color(0xFFFFFFFF)
 /** Cream text on the green hero card. */
-val HeroText = Color(0xFFF4EFE3)
-val HeroGradient @Composable get() = if (LocalDark.current) listOf(Color(0xFF1C5946), Color(0xFF0D2A22)) else listOf(Color(0xFF17493A), Color(0xFF0F332A))
+val HeroText = Color(0xFFF1F6F2)
+val HeroGradient @Composable get() = if (LocalDark.current) listOf(Color(0xFF1E3A2F), Color(0xFF16291F)) else listOf(Color(0xFF1F5C48), Color(0xFF1A4F3D))
 /** The gold accent of the new look: hero number, progress bars, the add button. */
-val GoldAccent = Color(0xFFB8914A)
-val Good @Composable get() = if (LocalDark.current) Color(0xFF8FD8A4) else Color(0xFF2E7D4F)
+/** Money set apart (reserved, saved): gold, darker on light and lighter on dark so it always reads. */
+val Reserved @Composable get() = if (LocalDark.current) Color(0xFFE3C27C) else Color(0xFF8F6A1C)
+val GoldAccent = Color(0xFF8F6A1C)
+val Good @Composable get() = if (LocalDark.current) Color(0xFF7FCBA8) else Color(0xFF1F5C48)
 
 /** The big Today card keeps its own strong colours in both themes, with white text on top. */
 val HeroGreen = Color(0xFF1F6B4F)
 val HeroAmber = Color(0xFF9A5B00)
-val HeroRed = Color(0xFFB3261E)
+val HeroRed = Color(0xFFA9442E)
 
 @Composable
 fun PockettaTheme(mode: String = "AUTO", lang: String = Tr.EN, content: @Composable () -> Unit) {

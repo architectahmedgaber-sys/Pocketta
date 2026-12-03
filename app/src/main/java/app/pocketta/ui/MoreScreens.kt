@@ -2,6 +2,7 @@ package app.pocketta.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.unit.sp
@@ -58,30 +59,76 @@ fun MoreScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        SectionCard {
+        MoreSearch { nav.open(Route.Search) }
+        MoreGroup("Accounts & wallets") {
+            MoreRow(LineIcons.Wallet, "Match my balance", "Type your real balance, see the difference, add what is missing or fix it") { nav.open(Route.Reconcile) }
+            MoreRow(LineIcons.Coins, "Currencies & gold", "Convert money and gold, today's prices, your own rates") { nav.open(Route.Currencies) }
+        }
+        MoreGroup("Categories & tags") {
+            MoreRow(LineIcons.Tag, "Categories", "Categories, sub-categories and monthly limits") { nav.open(Route.Categories) }
+            MoreRow(LineIcons.Tag, "Tags", "Weddings, trips, projects: see the total of each across categories") { nav.open(Route.Tags) }
+            MoreRow(LineIcons.Chart, "Category by month", "Pick a category or tag: total, every day, and all its spending") { nav.open(Route.CategoryMonth()) }
+        }
+        MoreGroup("Goals & saving") {
+            MoreRow(LineIcons.Target, "Goals", "Umra, a car, a laptop, each with its own date") { nav.open(Route.Goals) }
+            MoreRow(LineIcons.Wallet, "Piggy bank", "Everything you saved, month by month") { nav.open(Route.Piggy) }
+            MoreRow(LineIcons.Calendar, "Month plan", "Every month like your spreadsheet: income, installments, living, what is left") { nav.open(Route.MonthPlan) }
+            MoreRow(LineIcons.Wallet, "Income & salary", "Your monthly salary, other income, money set aside") { nav.open(Route.Income) }
+            MoreRow(LineIcons.Coins, "Everything I own", "Your money and gold in one number, in dollars and gold, and how it changed") { nav.open(Route.Wealth) }
+        }
+        MoreGroup("Reports & insights") {
+            MoreRow(LineIcons.Chart, "Spending path", "Everyday spending so far against earlier months, as a range") { nav.open(Route.Trajectory) }
+            MoreRow(LineIcons.Grid, "Spending layers", "Fixed, essential and optional, the days you spend on, and your buying power") { nav.open(Route.Layers) }
+            MoreRow(LineIcons.Scale, "Plan ahead", "Can I afford this? What if I save? When money runs short") { nav.open(Route.Plan) }
+            MoreRow(LineIcons.Info, "How was this worked out?", "Available, free and reserved explained with numbers") { nav.open(Route.Explain(0)) }
+        }
+        MoreGroup("Look & settings") {
             Label("Look")
             Gap(6)
             Choices(listOf("AUTO", "LIGHT", "DARK"), prefs.theme, { when (it) { "LIGHT" -> "☀️ Light"; "DARK" -> "🌙 Dark"; else -> "Auto" } }, { v ->
                 scope.launch { repo.set("theme", v) }
             })
+            MoreRow(LineIcons.Bell, "Notifications", "Switch each notification on or off, and send a test") { nav.open(Route.Notifications) }
+            MoreRow(LineIcons.Cloud, "Settings", "Month start, reminders, fingerprint lock, backup") { nav.open(Route.Settings) }
         }
-        MoreCard("📅", "Month plan", "Every month like your spreadsheet: income, installments, living, what is left") { nav.open(Route.MonthPlan) }
-        MoreCard("🐷", "Piggy bank", "Everything you saved, month by month") { nav.open(Route.Piggy) }
-        MoreCard("🎯", "Goals", "Umra, a car, a laptop, each with its own date") { nav.open(Route.Goals) }
-        MoreCard("🏦", "Everything I own", "Your money and gold in one number, in dollars and gold, and how it changed") { nav.open(Route.Wealth) }
-        MoreCard("🧩", "Spending layers", "Fixed, essential and optional, the days you spend on, and your buying power") { nav.open(Route.Layers) }
-        MoreCard("📈", "Spending path", "Everyday spending so far against earlier months, as a range") { nav.open(Route.Trajectory) }
-        MoreCard("⚖️", "Match my balance", "Type your real balance, see the difference, add what is missing or fix it") { nav.open(Route.Reconcile) }
-        MoreCard("🧮", "Plan ahead", "Can I afford this? What if I save? When money runs short") { nav.open(Route.Plan) }
-        MoreCard("💰", "Income & salary", "Your monthly salary, other income, money set aside") { nav.open(Route.Income) }
-        MoreCard("📊", "Category by month", "Pick a category or tag: total, every day, and all its spending") { nav.open(Route.CategoryMonth()) }
-        MoreCard("#️⃣", "Tags", "Weddings, trips, projects: see the total of each across categories") { nav.open(Route.Tags) }
-        MoreCard("🏷️", "Categories", "Categories, sub-categories and monthly limits") { nav.open(Route.Categories) }
-        MoreCard("💱", "Currencies & gold", "Convert money and gold, today's prices, your own rates") { nav.open(Route.Currencies) }
-        MoreCard("🔔", "Notifications", "Switch each notification on or off, and send a test") { nav.open(Route.Notifications) }
-        MoreCard("⚙️", "Settings", "Month start, reminders, fingerprint lock, backup") { nav.open(Route.Settings) }
         Gap(16)
         ResetAllCard(repo, prefs)
+    }
+}
+
+@Composable
+private fun MoreSearch(onClick: () -> Unit) {
+    SectionCard(onClick = onClick) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(LineIcons.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Search every screen and setting", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun MoreGroup(title: String, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    SectionCard {
+        Label(title)
+        Gap(4)
+        content()
+    }
+}
+
+@Composable
+private fun MoreRow(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, sub: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClick = onClick).heightIn(min = 56.dp).padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.secondaryContainer), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline)
     }
 }
 

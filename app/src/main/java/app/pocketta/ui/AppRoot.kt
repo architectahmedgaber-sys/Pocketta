@@ -57,6 +57,7 @@ fun AppRoot(repo: Repo, nav: Nav, prefs: Prefs, authenticate: (String, () -> Uni
                 when (current) {
                     Route.Home -> Box(m) { HomeScreen(repo, nav, prefs, Modifier); AddFab(nav, Modifier.align(Alignment.BottomEnd)) }
                     Route.Month -> Box(m) { MonthScreen(repo, nav, prefs, Modifier); AddFab(nav, Modifier.align(Alignment.BottomEnd)) }
+                    Route.Commit -> Box(m) { CommitmentsScreen(repo, nav, prefs, Modifier); AddFab(nav, Modifier.align(Alignment.BottomEnd)) }
                     Route.Assistant -> AssistantScreen(repo, nav, prefs, m)
                     Route.More -> MoreScreen(repo, nav, prefs, m)
                     else -> CommitmentsScreen(repo, nav, prefs, m)
@@ -87,27 +88,20 @@ fun AppRoot(repo: Repo, nav: Nav, prefs: Prefs, authenticate: (String, () -> Uni
                 else -> {}
             }
         }
-        UndoHost(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (current in tabs) 92.dp else 20.dp))
+        UndoHost(Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (current in tabs) 80.dp else 20.dp))
     }
 }
 
-/**
- * Floating pill: five equal tabs, Miqrish in the middle. The selected tab is a filled green pill.
- * The bar sits in the Scaffold's bottom slot, so screens end above it instead of scrolling underneath.
- */
+/** Flat bottom bar: five equal tabs, the selected one in a soft green pill, a hairline above. */
 @Composable
 private fun FloatingBar(nav: Nav, current: Route) {
-    val hairline = MaterialTheme.colorScheme.outlineVariant
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 24.dp, end = 24.dp, bottom = 18.dp, top = 6.dp)) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().height(64.dp).shadow(10.dp, RoundedCornerShape(32.dp), ambientColor = hairline, spotColor = hairline),
-            shape = RoundedCornerShape(32.dp),
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.97f),
-            border = BorderStroke(1.dp, hairline),
-        ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
-                for (r in tabs) BarTab(r, current, nav, Modifier.weight(1f))
-            }
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            androidx.compose.material3.HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly,
+            ) { for (r in tabs) BarTab(r, current, nav, Modifier.weight(1f)) }
         }
     }
 }
@@ -118,9 +112,9 @@ private fun AddFab(nav: Nav, modifier: Modifier) {
     androidx.compose.material3.ExtendedFloatingActionButton(
         onClick = { nav.open(Route.Add()) },
         modifier = modifier.padding(16.dp),
-        containerColor = GoldAccent,
-        contentColor = androidx.compose.ui.graphics.Color.White,
-        icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
+        icon = { Icon(LineIcons.Plus, contentDescription = null) },
         text = { Text("Add") },
     )
 }
@@ -128,15 +122,14 @@ private fun AddFab(nav: Nav, modifier: Modifier) {
 @Composable
 private fun BarTab(r: Route, current: Route, nav: Nav, modifier: Modifier) {
     val selected = current == r
-    val fg = if (selected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+    val fg = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier.padding(horizontal = 2.dp).height(52.dp).clip(RoundedCornerShape(26.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else androidx.compose.ui.graphics.Color.Transparent)
             .clickable { nav.tab(r) },
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
     ) {
-        if (r == Route.Assistant) Text("🪙", fontSize = 20.sp, modifier = Modifier.height(22.dp))
-        else Icon(iconOf(r), contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
+        Icon(iconOf(r), contentDescription = null, tint = fg, modifier = Modifier.size(22.dp))
         Text(nameOf(r), color = fg, fontSize = 10.sp, maxLines = 1, softWrap = false)
     }
 }
@@ -150,9 +143,9 @@ private fun nameOf(r: Route) = when (r) {
 }
 
 private fun iconOf(r: Route): ImageVector = when (r) {
-    Route.Home -> Icons.Filled.Home
-    Route.Month -> Icons.Filled.DateRange
-    Route.More -> Icons.Filled.Menu
-    Route.Assistant -> Icons.Filled.Star // not drawn: the centre tab shows the coin emoji
-    else -> Icons.AutoMirrored.Filled.List
+    Route.Home -> LineIcons.Home
+    Route.Month -> LineIcons.Calendar
+    Route.More -> LineIcons.Grid
+    Route.Assistant -> LineIcons.Sparkle
+    else -> LineIcons.Checklist
 }
