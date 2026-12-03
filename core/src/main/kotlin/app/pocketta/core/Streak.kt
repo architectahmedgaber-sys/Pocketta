@@ -21,12 +21,12 @@ object Streak {
     }
 
     /** One plain tip for the Friday summary when there is no AI key. Keys are English; the app translates them. */
-    fun weeklyTip(spent: Double, previous: Double, top: String?, flexLeft: Double, daysLeft: Int): String = when {
+    fun weeklyTip(spent: Double, previous: Double, top: String?, free: Double, daysLeft: Int): String = when {
         spent <= 0 -> "No spending recorded this week. Add what you spend so the summary has something to say."
-        flexLeft < 0 -> "You are over the flexible amount for this month: skip anything you can wait on until the next salary."
+        free < 0 -> "Your free money for this month is used up: skip anything you can wait on until the next salary."
         previous > 0 && spent > previous * 1.2 && top != null -> "Spending is up on last week. $top is the place to look first."
         previous > 0 && spent < previous * 0.9 -> "Good week: you spent less than the week before. Keep the same pace."
-        top != null && daysLeft > 0 -> "$top took the biggest share. A small limit on it would keep the rest of the month calm."
+        top != null && daysLeft > 0 -> "$top took the biggest share. A small cut there would keep the rest of the month calm."
         else -> "A steady week. Keep logging expenses and the month stays under control."
     }
 }

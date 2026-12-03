@@ -3,7 +3,7 @@
 Your money for the month, on your phone only. Android app (Kotlin, Jetpack Compose, Room, Glance widgets, Material You).
 
 ## Phase 1
-- **Daily allowance**: what you can spend today = (budget − spent − bills/installments still due this month) ÷ days left.
+- **Available, reserved and free money**: available to month end = budget − spent − bills/installments still due; free = available − what you set apart. No number per day.
 - **Income**: fixed salary added by itself every month, plus any other income (gam'eya payout, borrowed money also saved as a debt, side work...).
 - **Quick add** in 3 taps, or type `koshary 60` and it guesses the category. From the app, the + widget, the Quick Settings tile or the app shortcut.
 - **Categories and sub-categories** with optional monthly limits.
@@ -12,8 +12,8 @@ Your money for the month, on your phone only. Android app (Kotlin, Jetpack Compo
 - **Installments**: consumer finance (valU, Aman, Contact...), credit card, or your own types.
 - **Gam'eya**: your share, your turn, your payout.
 - **Loans**: money you lent or borrowed, partial payments, WhatsApp reminder.
-- **Reminders** with a "Mark paid" button, and an alert when you go over today's budget.
-- **4 widgets**: Today's allowance, Add expense, This month, Next up.
+- **Reminders** with a "Mark paid" button, and an alert when your free money is used up.
+- **4 widgets**: Free money, Add expense, This month, Next up.
 - **Fingerprint lock** and **backup/restore** to a file.
 - Month start day is up to you. EGP by default, other currencies with your own rate.
 

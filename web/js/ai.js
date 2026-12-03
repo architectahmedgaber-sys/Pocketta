@@ -55,12 +55,12 @@ const txSchema = {
   required: ['transactions'],
 };
 export const TOOLS = [
-  { name: 'get_summary', desc: "This month's money picture: income, spent, what is left to spend, budget, upcoming payments.", params: [], write: false },
+  { name: 'get_summary', desc: "This month's money picture: income, spent, available to month end, reserved, free money, budget, upcoming payments.", params: [], write: false },
   { name: 'spent_by_category', desc: 'Total spent per category in one month.', params: [P('months_ago', 'integer', '0 = this month, 1 = last month')], write: false },
   { name: 'list_recent', desc: 'The latest transactions with their ids.', params: [P('limit', 'integer', 'How many, default 10')], write: false },
   { name: 'tag_totals', desc: 'Totals per tag (a project such as a wedding or a trip).', params: [], write: false },
   { name: 'list_commitments', desc: "Bills, installments, gam'eyas and open loans with amounts, progress and due dates.", params: [], write: false },
-  { name: 'can_afford', desc: 'What buying something would do to this month (daily number and money left).', params: [P('price', 'number', 'The price', true)], write: false },
+  { name: 'can_afford', desc: 'What buying something would do to this month (available money, free money and the plan).', params: [P('price', 'number', 'The price', true)], write: false },
   { name: 'remember', desc: 'Save one short lasting fact about the user or their words, for next time.', params: [P('note', 'string', 'The fact, one short sentence', true)], write: false },
   { name: 'propose_transactions', desc: 'Record money events. The app shows editable cards and the user confirms. Include every event in the message.', params: [], write: true, schema: txSchema },
   { name: 'pay_installment', desc: 'Mark the next installment of a plan as paid.', write: true, params: [P('name', 'string', 'Installment name', true)] },
@@ -234,7 +234,7 @@ function run(name, a) {
     case 'get_summary': {
       const h = R.home(), b = h.budget;
       const up = h.upcoming.slice(0, 6).map((u) => `${u.title} ${money(u.amount)} on ${C.isoOf(u.due)}`).join('; ') || 'none';
-      return `Income this month ${money(h.income)}; spent ${money(b.spent)}; budget ${money(b.budget)}; committed (still to pay) ${money(b.committed)}; left for flexible spending ${money(b.flexLeft)} of ${money(b.flexTotal)}; days left ${b.daysLeft}; upcoming: ${up}`;
+      return `Income this month ${money(h.income)}; spent ${money(b.spent)}; budget ${money(b.budget)}; committed (still to pay) ${money(b.committed)}; available to month end ${money(b.left)}; reserved ${money(h.reserved)}; free ${money(h.free)}; days left ${b.daysLeft}; upcoming: ${up}`;
     }
     case 'spent_by_category': {
       const t = new Date(); t.setMonth(t.getMonth() - Math.max(0, Math.trunc(toNum(a.months_ago) || 0)), 1);
@@ -265,8 +265,8 @@ function run(name, a) {
     case 'can_afford': {
       const price = toNum(a.price); if (!(price > 0)) return 'Missing price';
       const dd = R.planData(), s = R.S(), b = dd.home.budget;
-      const r = C.canAfford(price, b.dailyAllowance, b.left, b.daysLeft, s.goalAmount, s.goalSaved, s.savingsPerMonth || 0);
-      return `Verdict ${r.verdict} (YES fits, TIGHT fits but squeezes the days, NO does not fit this month). Price ${money(price)}; daily number ${money(r.dailyBefore)} -> ${money(r.dailyAfter)}; left this month ${money(r.leftBefore)} -> ${money(r.leftAfter)}; shortfall ${money(r.shortfall)}; days left ${b.daysLeft}${r.goalDelayMonths ? `; the savings goal moves back ${r.goalDelayMonths} months if the shortfall comes from savings` : ''}`;
+      const r = C.canAfford(price, b.left, dd.home.free, s.goalAmount, s.goalSaved, s.savingsPerMonth || 0);
+      return `Verdict ${r.verdict} (YES fits, TIGHT fits the month but takes from reserved money, NO does not fit this month). Price ${money(price)}; available to month end ${money(r.leftBefore)} -> ${money(r.leftAfter)}; free ${money(r.freeBefore)} -> ${money(r.freeAfter)}; shortfall ${money(r.shortfall)}; days left ${b.daysLeft}${r.goalDelayMonths ? `; the savings goal moves back ${r.goalDelayMonths} months if the shortfall comes from savings` : ''}`;
     }
     case 'remember': cfg.addNote(str(a, 'note')); return 'Saved.';
     case 'pay_installment': { const i = byName(d.installments, str(a, 'name')); if (!i) return 'No installment with that name'; R.payInstallment(i); return `Marked ${i.name} paid`; }
@@ -384,7 +384,7 @@ export const savedBubbles = () => cfg.chat().flatMap((m) => (m.role === 'user' ?
 /** One short Friday summary in the user's language: how much was spent, the biggest category and one tip. Needs the user's own key. */
 export async function weeklySummary(stats, arabic) {
   const system = `You are Miqrish (مِقرِش), a friendly money advisor inside the Pocketta app. Write the Friday summary in ${arabic ? 'short, simple Egyptian Arabic' : 'plain English'}. Exactly three short lines: 1) how much was spent in the last 7 days (compare with the 7 days before if given), 2) the biggest category, 3) one practical tip. No greeting, no markdown, no lists.`;
-  const text = `Currency ${stats.currency}. Last 7 days: spent ${Math.round(stats.spent)}${stats.previous > 0 ? `, the 7 days before: ${Math.round(stats.previous)}` : ''}. Biggest category: ${stats.topCategory || 'none'}${stats.topAmount ? ` (${Math.round(stats.topAmount)})` : ''}. Flexible money left this month: ${Math.round(stats.flexLeft)} of ${Math.round(stats.flexTotal)}.`;
+  const text = `Currency ${stats.currency}. Last 7 days: spent ${Math.round(stats.spent)}${stats.previous > 0 ? `, the 7 days before: ${Math.round(stats.previous)}` : ''}. Biggest category: ${stats.topCategory || 'none'}${stats.topAmount ? ` (${Math.round(stats.topAmount)})` : ''}. Free money this month: ${Math.round(stats.free)} (available to month end: ${Math.round(stats.available)}).`;
   const reply = await chat(system, [{ role: 'user', text }], []);
   return reply.text.trim();
 }

@@ -86,7 +86,7 @@ fun ReportScreen(repo: Repo, nav: Nav, prefs: Prefs, startOffset: Int) {
                 }
                 Gap(10)
                 Text(
-                    "Net: ${if (r.net >= 0) "+" else "−"}${Money.short(kotlin.math.abs(r.net))} $cur · ${Money.short(r.perDay)} $cur a day",
+                    "Net: ${if (r.net >= 0) "+" else "−"}${Money.short(kotlin.math.abs(r.net))} $cur",
                     color = HeroText.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall,
                 )
             }

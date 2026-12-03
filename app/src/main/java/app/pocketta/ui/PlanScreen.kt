@@ -127,7 +127,7 @@ fun AffordCard(d: PlanData, p: Prefs, repo: Repo) {
             }
             if (mode == Decision.Mode.SHARE) Text("The payout when it is your turn is not counted here.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (r.availableAfter < 0) {
-                val delay = Planning.canAfford(r.monthly, 0.0, b.left, b.daysLeft, p.goalAmount, p.goalSaved, p.savingsPerMonth).goalDelayMonths
+                val delay = Planning.canAfford(r.monthly, b.left, b.left, p.goalAmount, p.goalSaved, p.savingsPerMonth).goalDelayMonths
                 Gap(4)
                 Text("It would have to come out of your savings: " + Money.short(-r.availableAfter) + " " + cur, style = MaterialTheme.typography.bodySmall)
                 if (delay != null && delay > 0) Text("Your goal moves back " + monthsText(delay), style = MaterialTheme.typography.bodySmall)

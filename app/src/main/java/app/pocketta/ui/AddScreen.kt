@@ -598,12 +598,12 @@ suspend fun checkOverBudget(context: Context, repo: Repo, prefs: Prefs) {
     if (!prefs.budgetAlert) return
     val h = repo.home()
     val b = h.budget
-    if (b.flexLeft >= 0 || b.budget <= 0) return
+    if (h.free >= 0 || b.budget <= 0) return
     val key = "overAlert"
     val today = h.today.toString()
     if (repo.dao.settings().firstOrNull { it.key == key }?.value == today) return
     repo.set(key, today)
-    Notifier.overBudget(context, -b.flexLeft, prefs.baseCurrency, prefs.lang)
+    Notifier.overBudget(context, -h.free, prefs.baseCurrency, prefs.lang)
 }
 
 fun categoryLabel(categories: List<Category>, id: Long?): String {

@@ -27,7 +27,7 @@ import app.pocketta.core.Budget
 import app.pocketta.core.Money
 import app.pocketta.data.HomeState
 
-/** Today's allowance: a ring when there is room, a number when there isn't. */
+/** Free money: a ring when there is room, a number when there isn't. */
 class TodayWidget : GlanceAppWidget() {
     override val sizeMode = SizeMode.Responsive(
         setOf(DpSize(50.dp, 50.dp), DpSize(110.dp, 50.dp), DpSize(110.dp, 110.dp), DpSize(200.dp, 110.dp)),
@@ -47,16 +47,16 @@ class TodayWidget : GlanceAppWidget() {
 private fun TodayContent(s: HomeState) {
     val size = LocalSize.current
     val b = s.budget
-    val over = b.flexLeft < 0
-    val frac = if (b.flexTotal > 0) b.flexSpentFraction else 1f
+    val over = s.free < 0
+    val frac = WidgetData.usedFraction(s)
     val level = if (over) Budget.Level.OVER else Budget.level(frac.toDouble(), 1.0)
     val color = if (over) badColor else null
-    val main = if (over) "−" + Money.short(-b.flexLeft) else Money.short(b.flexLeft)
+    val main = if (over) "−" + Money.short(-s.free) else Money.short(s.free)
 
     if (size.height < 100.dp) {
         // Short: just the number.
         Column(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            label("Flexible", 10)
+            label("Free", 10)
             value(if (size.width < 100.dp) main else "$main ${s.prefs.baseCurrency}", if (size.width < 100.dp) 16 else 20, color)
         }
         return
@@ -67,17 +67,17 @@ private fun TodayContent(s: HomeState) {
             RingBox(frac, levelRing(level), ring) { value(main, 17, color) }
             Spacer(GlanceModifier.width(14.dp))
             Column {
-                label(if (over) "Over the flexible amount" else "Left for flexible spending", 12)
+                label(if (over) "Free money used up" else "Free money", 12)
                 value("$main ${s.prefs.baseCurrency}", 24, color)
                 Spacer(GlanceModifier.height(2.dp))
-                label("${b.daysLeft} days left in this month", 11)
+                label("Available ${Money.short(b.left)} · ${b.daysLeft} days left", 11)
             }
         }
     } else {
         Column(modifier = GlanceModifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             RingBox(frac, levelRing(level), ring) { value(main, 16, color) }
             Spacer(GlanceModifier.height(4.dp))
-            label(if (over) "over flexible" else "flexible left", 11)
+            label(if (over) "over free" else "free", 11)
         }
     }
 }

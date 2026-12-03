@@ -53,14 +53,16 @@ class NudgeWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
 
         val month = YearMonth.from(today).toString()
         if (cfg.nudgeOn(Nudges.BUDGET) && cfg.nudgeLast(Nudges.BUDGET) != month) {
-            val b = repo.home().budget
-            if (Nudges.budgetNearlyGone(b.flexTotal, b.flexLeft, b.daysLeft)) {
+            val h = repo.home()
+            val b = h.budget
+            // Share of the month's money that is gone or set apart: what is available is what is left of the budget.
+            val freeNow = h.free.coerceAtLeast(0.0)
+            if (Nudges.budgetNearlyGone(b.budget, freeNow, b.daysLeft)) {
                 cfg.setNudgeLast(Nudges.BUDGET, month)
-                val used = Math.round((b.flexTotal - b.flexLeft) / b.flexTotal * 100).toInt()
                 Notifier.nudge(
-                    ctx, 2, if (ar) "الميزانية قربت تخلص" else "Your budget is nearly gone",
-                    if (ar) "صرفت $used٪ من فلوس الشهر المرنة، وفاضل ${b.daysLeft} يوم. تحب نشوف إيه اللي خد الفلوس؟"
-                    else "$used% of this month's flexible money is spent and ${b.daysLeft} days are left. Want to see where it went?",
+                    ctx, 2, if (ar) "الحر قرب يخلص" else "Your free money is nearly gone",
+                    if (ar) "فاضل ${Money.short(freeNow)} حر من فلوس الشهر، وفاضل ${b.daysLeft} يوم. تحب نشوف إيه اللي خد الفلوس؟"
+                    else "Only ${Money.short(freeNow)} is free this month and ${b.daysLeft} days are left. Want to see where it went?",
                     if (ar) "إيه أكتر حاجة خدت فلوس الشهر ده؟" else "What took most of my money this month?",
                 )
             }

@@ -36,14 +36,14 @@ eq(X.runOutIn(700, 100, 9), 7);
 eq(X.runOutIn(700, 100, 8), null);
 eq(X.runOutIn(600, 100, 8), 6);
 
-// daily allowance = available / max(daysLeft - 1, 1), same as Budget.kt
+// available = budget - spent - commitments (no per-day number)
 const cyc = { daysLeftIncluding: () => 13, dayIndex: () => 18, length: 30 };
 const bd = C.computeBudget({ cycle: cyc, today: 1, incomeReceived: 12000, salaryExpected: 0, setAside: 0, spentBeforeToday: 6000, spentToday: 100, commitments: 1300, everydaySpent: 5000 });
 eq(bd.daysLeft, 13);
-assert.ok(Math.abs(bd.dailyAllowance - 4700 / 12) < 1e-9);
-assert.ok(Math.abs(bd.leftToday - (4700 / 12 - 100)) < 1e-9);
+eq(bd.left, 12000 - 6100 - 1300);
+eq(bd.dailyAllowance, undefined);
 const last = C.computeBudget({ cycle: { ...cyc, daysLeftIncluding: () => 1 }, today: 1, incomeReceived: 1000, salaryExpected: 0, setAside: 0, spentBeforeToday: 400, spentToday: 0, commitments: 100, everydaySpent: 400 });
-eq(last.dailyAllowance, 500);                        // last day: divide by 1, not 0
+eq(last.left, 500);
 eq([X.forecastStatus(-1, 1000), X.forecastStatus(0, 1000), X.forecastStatus(99.99, 1000), X.forecastStatus(100, 1000)], ['over', 'tight', 'tight', 'ok']);
 
 // 3 auto post

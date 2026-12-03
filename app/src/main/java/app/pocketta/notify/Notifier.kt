@@ -52,17 +52,17 @@ object Notifier {
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_BUDGET, "Budget alerts", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "When you go over today's allowance"
+                description = "When your free money for the month is used up"
             }
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_MIQRISH, "Miqrish nudges", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                description = "Evening reminders from Miqrish: nothing recorded today, budget nearly gone, an unusual day"
+                description = "Evening reminders from Miqrish: nothing recorded today, free money nearly gone, an unusual day"
             }
         )
         nm.createNotificationChannel(
             NotificationChannel(CH_MORNING, "Morning message", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Today's number, the dollar and gold, every morning"
+                description = "Your free money, the dollar and gold, every morning"
             }
         )
         nm.createNotificationChannel(
@@ -172,8 +172,8 @@ object Notifier {
         if (!canPost(context)) return
         val n = NotificationCompat.Builder(context, CH_BUDGET)
             .setSmallIcon(R.drawable.ic_stat)
-            .setContentTitle(if (lang == Tr.AR) "عدّيت المبلغ المرن بـ ${Money.fmt(over)} $currency" else "You're over the flexible amount by ${Money.fmt(over)} $currency")
-            .setContentText(if (lang == Tr.AR) "فلوسك المرنة للشهر ده خلصت" else "This month's flexible money is used up")
+            .setContentTitle(if (lang == Tr.AR) "الحر خلص وعديته بـ ${Money.fmt(over)} $currency" else "Your free money is used up by ${Money.fmt(over)} $currency")
+            .setContentText(if (lang == Tr.AR) "الفلوس الحرة للشهر ده خلصت" else "This month's free money is finished")
             .setContentIntent(openApp(context))
             .setAutoCancel(true)
             .build()

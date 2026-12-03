@@ -13,7 +13,7 @@ object Nudges {
     /** Nothing was recorded today (no money event of any kind) and the person has been using the app for a while. */
     fun noLog(todayCount: Int, daysUsed: Int): Boolean = todayCount == 0 && daysUsed >= 3
 
-    /** 85% or more of the flexible money is spent while at least 5 days are left. */
+    /** 85% or more of the month's money is gone or set apart (total = budget, left = free money) while at least 5 days are left. */
     fun budgetNearlyGone(flexTotal: Double, flexLeft: Double, daysLeft: Int): Boolean =
         flexTotal > 0 && (flexTotal - flexLeft) / flexTotal >= 0.85 && flexLeft >= 0 && daysLeft >= 5
 

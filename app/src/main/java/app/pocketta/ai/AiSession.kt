@@ -39,12 +39,12 @@ private fun transactionsSchema(): JSONObject {
 }
 
 val aiTools: List<AiTool> = listOf(
-    AiTool("get_summary", "This month's money picture: income, spent, what is left to spend, budget, upcoming payments.", emptyList(), false),
+    AiTool("get_summary", "This month's money picture: income, spent, available to month end, reserved, free money, budget, upcoming payments.", emptyList(), false),
     AiTool("spent_by_category", "Total spent per category in one month.", listOf(p("months_ago", "integer", "0 = this month, 1 = last month")), false),
     AiTool("list_recent", "The latest transactions with their ids.", listOf(p("limit", "integer", "How many, default 10")), false),
     AiTool("tag_totals", "Totals per tag (a project such as a wedding or a trip).", emptyList(), false),
     AiTool("list_commitments", "Bills, installments, gam'eyas and open loans with amounts, progress and due dates.", emptyList(), false),
-    AiTool("can_afford", "What buying something would do to this month (daily number and money left).", listOf(p("price", "number", "The price", true)), false),
+    AiTool("can_afford", "What buying something would do to this month (available money, free money and the plan).", listOf(p("price", "number", "The price", true)), false),
     AiTool("remember", "Save one short lasting fact about the user or their words, for next time.", listOf(p("note", "string", "The fact, one short sentence", true)), false),
     AiTool("propose_transactions", "Record money events. The app shows editable cards and the user confirms. Include every event in the message.", emptyList(), true, transactionsSchema()),
     AiTool("pay_installment", "Mark the next installment of a plan as paid.", listOf(p("name", "string", "Installment name", true)), true),
@@ -212,7 +212,7 @@ class AiSession(
                 val h = repo.home()
                 val up = h.upcoming.take(6).joinToString("; ") { "${it.title} ${money(it.amount)} on ${it.due}" }
                 return "Income this month ${money(h.income)}; spent ${money(h.budget.spent)}; budget ${money(h.budget.budget)}; committed (still to pay) ${money(h.budget.committed)}; " +
-                    "left for flexible spending ${money(h.budget.flexLeft)} of ${money(h.budget.flexTotal)}; days left ${h.budget.daysLeft}; upcoming: ${up.ifEmpty { "none" }}"
+                    "available to month end ${money(h.budget.left)}; reserved ${money(h.reserved)}; free ${money(h.free)}; days left ${h.budget.daysLeft}; upcoming: ${up.ifEmpty { "none" }}"
             }
             "spent_by_category" -> {
                 val ym = LocalDate.now().minusMonths((n(a, "months_ago") ?: 0).toLong().coerceAtLeast(0))
@@ -255,9 +255,9 @@ class AiSession(
             "can_afford" -> {
                 val price = d(a, "price")?.takeIf { it > 0 } ?: return "Missing price"
                 val h = repo.home(); val b = h.budget; val pr = repo.prefs()
-                val r = Planning.canAfford(price, b.dailyAllowance, b.left, b.daysLeft, pr.goalAmount, pr.goalSaved, pr.savingsPerMonth)
-                return "Verdict ${r.verdict} (YES fits, TIGHT fits but squeezes the days, NO does not fit this month). Price ${money(price)}; daily number ${money(r.dailyBefore)} -> ${money(r.dailyAfter)}; " +
-                    "left this month ${money(r.leftBefore)} -> ${money(r.leftAfter)}; shortfall ${money(r.shortfall)}; days left ${b.daysLeft}" +
+                val r = Planning.canAfford(price, b.left, h.free, pr.goalAmount, pr.goalSaved, pr.savingsPerMonth)
+                return "Verdict ${r.verdict} (YES fits, TIGHT fits the month but takes from reserved money, NO does not fit this month). Price ${money(price)}; " +
+                    "available to month end ${money(r.leftBefore)} -> ${money(r.leftAfter)}; free ${money(r.freeBefore)} -> ${money(r.freeAfter)}; shortfall ${money(r.shortfall)}; days left ${b.daysLeft}" +
                     (r.goalDelayMonths?.let { "; the savings goal moves back $it months if the shortfall comes from savings" } ?: "")
             }
             "remember" -> { val note = s(a, "note"); cfg.addNote(note); show("done", "🧠 " + note); return "Saved." }
@@ -305,14 +305,14 @@ class AiSession(
 
 /** The Friday summary written by the user's own AI key: three short lines. Returns null without a key or when the company refuses. */
 object AiWeekly {
-    suspend fun summary(store: QuickAiStore, currency: String, spent: Double, previous: Double, top: String?, topAmount: Double, flexLeft: Double, flexTotal: Double, arabic: Boolean): String? {
+    suspend fun summary(store: QuickAiStore, currency: String, spent: Double, previous: Double, top: String?, topAmount: Double, free: Double, available: Double, arabic: Boolean): String? {
         val key = store.key() ?: return null
         val system = "You are Miqrish (مِقرِش), a friendly money advisor inside the Pocketta app. Write the Friday summary in " +
             (if (arabic) "short, simple Egyptian Arabic" else "plain English") +
             ". Exactly three short lines: 1) how much was spent in the last 7 days (compare with the 7 days before if given), 2) the biggest category, 3) one practical tip. No greeting, no markdown, no lists."
         val text = "Currency $currency. Last 7 days: spent ${Math.round(spent)}" + (if (previous > 0) ", the 7 days before: ${Math.round(previous)}" else "") +
             ". Biggest category: ${top ?: "none"}" + (if (topAmount > 0) " (${Math.round(topAmount)})" else "") +
-            ". Flexible money left this month: ${Math.round(flexLeft)} of ${Math.round(flexTotal)}."
+            ". Free money this month: ${Math.round(free)} (available to month end: ${Math.round(available)})."
         return runCatching { AiClient.chat(key, system, listOf(AiMsg.User(text)), emptyList()) { u, ok -> store.addUsage(u, ok) }.text.trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 }
@@ -331,7 +331,7 @@ object AiWeeklyStore {
         if (p.weeklyAiWeek == key && p.weeklyAiText.isNotBlank()) return p.weeklyAiText
         if (!generate || !p.weeklyAiOn || w.spent <= 0 || failedWeek == key) return null
         val b = s.budget
-        val text = AiWeekly.summary(QuickAiStore(context.applicationContext), p.baseCurrency, w.spent, w.previous, w.topCategory, w.topAmount, b.flexLeft, b.flexTotal, p.lang == "AR")
+        val text = AiWeekly.summary(QuickAiStore(context.applicationContext), p.baseCurrency, w.spent, w.previous, w.topCategory, w.topAmount, s.free, b.left, p.lang == "AR")
         if (text == null) { failedWeek = key; return null }
         repo.set("weeklyAiWeek", key)
         repo.set("weeklyAiText", text)

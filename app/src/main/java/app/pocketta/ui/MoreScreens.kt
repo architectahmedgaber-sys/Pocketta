@@ -137,7 +137,7 @@ fun IncomeScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                     NumberField("Set aside for savings each month (optional)", savings, { savings = it }, suffix = prefs.baseCurrency)
                     Gap(8)
                     NumberField("Household shopping each month (optional)", household, { household = it }, suffix = prefs.baseCurrency)
-                    Text("Kept apart from your flexible money. Groceries you add use this amount first.", style = MaterialTheme.typography.bodySmall)
+                    Text("Counted inside Reserved on Today. Groceries you add use this amount first.", style = MaterialTheme.typography.bodySmall)
                     Gap(8)
                     Button(onClick = {
                         scope.launch {

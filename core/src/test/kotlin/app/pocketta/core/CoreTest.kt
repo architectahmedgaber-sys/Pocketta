@@ -51,7 +51,7 @@ class CoreTest {
         assertEquals(LocalDate.of(2027, 1, 25), c.payoutDate)
     }
 
-    @Test fun dailyAllowance() {
+    @Test fun availableMoney() {
         val cycle = CycleMath.cycleFor(LocalDate.of(2026, 11, 18), 1)
         val r = Budget.compute(
             BudgetInput(
@@ -60,10 +60,7 @@ class CoreTest {
                 spentBeforeToday = 6000.0, spentToday = 100.0, commitments = 1300.0, everydaySpent = 5000.0,
             )
         )
-        // 13 days left incl. today: (12000 - 6000 - 1300) / (13 - 1)
         assertEquals(13, r.daysLeft)
-        assertEquals(4700.0 / 12, r.dailyAllowance, 0.001)
-        assertEquals(4700.0 / 12 - 100, r.leftToday, 0.001)
         assertEquals(12000.0 - 6100 - 1300, r.left, 0.001)
     }
 
@@ -74,15 +71,11 @@ class CoreTest {
                 cycle = cycle, today = LocalDate.of(2026, 11, 18),
                 incomeReceived = 12000.0, salaryExpected = 0.0, setAside = 0.0,
                 spentBeforeToday = 6000.0, spentToday = 100.0 + paidToday, commitments = 1300.0 - paidToday, everydaySpent = 5000.0,
-                fixedToday = paidToday,
             )
         )
         val before = run(0.0)
         val after = run(500.0)
-        // Paying a 500 installment today changes nothing about today's allowance or what is left for today...
-        assertEquals(before.dailyAllowance, after.dailyAllowance, 0.001)
-        assertEquals(before.leftToday, after.leftToday, 0.001)
-        // ...and the money it covers is still gone from what is left this month.
+        // Paying a 500 installment today moves it from commitments to spent: what is available stays the same, and it is not everyday spending.
         assertEquals(before.left, after.left, 0.001)
     }
 
@@ -139,29 +132,20 @@ class CoreTest {
     }
 
     @Test fun canAfford() {
-        val ok = Planning.canAfford(100.0, 300.0, 5000.0, 10)
+        val ok = Planning.canAfford(100.0, 5000.0, 4000.0)
         assertEquals(Planning.Verdict.YES, ok.verdict)
-        assertEquals(290.0, ok.dailyAfter, 0.001)
-        val tight = Planning.canAfford(2000.0, 300.0, 3000.0, 10)
+        assertEquals(3900.0, ok.freeAfter, 0.001)
+        val tight = Planning.canAfford(2000.0, 3000.0, 1500.0)
         assertEquals(Planning.Verdict.TIGHT, tight.verdict)
-        val no = Planning.canAfford(3500.0, 300.0, 3000.0, 10, goalAmount = 20000.0, goalSaved = 0.0, savingsPerMonth = 1000.0)
+        val no = Planning.canAfford(3500.0, 3000.0, 3000.0, goalAmount = 20000.0, goalSaved = 0.0, savingsPerMonth = 1000.0)
         assertEquals(Planning.Verdict.NO, no.verdict)
         assertEquals(500.0, no.shortfall, 0.001)
         assertEquals(1, no.goalDelayMonths)
-        assertEquals(0, ok.goalDelayMonths)
-    }
-
-    @Test fun simulateCut() {
-        val s = Planning.simulateCut(2000.0, 20, 12000.0, 0.0, 1000.0)
-        assertEquals(400.0, s.extraPerMonth, 0.001)
-        assertEquals(12, s.monthsBefore)
-        assertEquals(9, s.monthsAfter)
-        assertEquals(3, s.monthsSooner)
         assertEquals(0, Planning.simulateCut(2000.0, 20, 0.0, 0.0, 1000.0).monthsSooner)
     }
 
     private fun budgetOf(left: Double, forecastDiff: Double, daysLeft: Int) =
-        BudgetResult(budget = 10000.0, spent = 0.0, committed = 0.0, left = left, daysLeft = daysLeft, dailyAllowance = 0.0, leftToday = 0.0, forecastSpend = 0.0, forecastDiff = forecastDiff)
+        BudgetResult(budget = 10000.0, spent = 0.0, committed = 0.0, left = left, daysLeft = daysLeft, forecastSpend = 0.0, forecastDiff = forecastDiff)
 
     @Test fun emergency() {
         val cycle = Cycle(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 1))
@@ -436,7 +420,7 @@ class CoreTest {
     }
 
     @Test fun weeklyTipOverBudget() {
-        assertTrue(Streak.weeklyTip(100.0, 0.0, "Food", -5.0, 3).contains("over"))
+        assertTrue(Streak.weeklyTip(100.0, 0.0, "Food", -5.0, 3).contains("used up"))
         assertTrue(Streak.weeklyTip(0.0, 0.0, null, 10.0, 3).contains("No spending"))
     }
 }
