@@ -31,6 +31,8 @@ const DEFAULT_SETTINGS = {
   salarySteps: {}, livingBase: 0, livingOverrides: {},
   // 1.34: reserved money, spending layers moved by hand, gentle alerts, prices saved once a day (this device only)
   gentleAlerts: true, reserves: [], tiers: {}, paceAlert: '', leakAlert: '', priceLog: [],
+  // 1.35: when each wallet was matched with the real balance, dismissed suggestions (this device only)
+  reconciles: [], repeatDismissed: [], exceptionalDismissed: [],
   wealthHistory: [], autoRates: true, autoCurrencies: ['USD', 'EUR', 'SAR'], onlineRates: {}, prevOnlineRates: {}, gold: {}, prevGold: {}, ratesUpdated: '', ratesFetchedAt: 0,
 };
 
@@ -895,6 +897,101 @@ export function saveReserve(r) {
 }
 export function deleteReserve(id) { S().reserves = (S().reserves || []).filter((x) => x.id !== id); changed(); }
 export const reserveCategories = () => data.categories.filter((c) => !c.archived && c.kind === 'EXPENSE' && !c.parentId);
+// ---------- 1.35: spending path, matching a wallet, suggestions ----------
+
+/** Everyday spending: no bills, instalments, loans, piggy, spread bills or exceptional ones. */
+const isEveryday = (t) => t.type === 'EXPENSE' && !t.spread && !t.source && !t.exceptional;
+
+/** Everyday spending so far against the same point of earlier full months (a range). Same shape as the Android TrajectoryView. */
+export function trajectory(today = C.todayEpoch()) {
+  const st = S();
+  const cycle = C.cycleFor(today, st.cycleStart);
+  const first = data.txns.length ? Math.min(...data.txns.map((t) => t.epochDay)) : null;
+  const every = data.txns.filter(isEveryday);
+  const perDay = (c) => {
+    const m = {};
+    for (const t of every) if (t.epochDay >= c.start && t.epochDay < c.nextStart) m[t.epochDay] = (m[t.epochDay] || 0) + base(t);
+    return m;
+  };
+  const past = [];
+  let c = cycle;
+  for (let i = 0; i < 12; i++) {
+    c = C.previousCycle(c, st.cycleStart);
+    const pc = { startDay: c.start, length: c.length, perDay: perDay(c) };
+    if (X.trajIsFull(pc, first, today)) past.unshift(pc);
+  }
+  const result = X.trajCompute(cycle.start, cycle.length, today, perDay(cycle), past);
+  const exceptional = data.txns.filter((t) => t.type === 'EXPENSE' && !t.spread && !t.source && t.exceptional && t.epochDay >= cycle.start && t.epochDay <= today);
+  const prev = past.length ? past[past.length - 1] : null;
+  let lastSamePoint = null;
+  if (prev) { const cum = X.trajCumulative(prev.startDay, prev.length, prev.perDay); lastSamePoint = cum[result.dayIndex - 1] ?? cum[cum.length - 1] ?? null; }
+  return {
+    result, cycleStart: cycle.start, cycleLength: cycle.length, exceptional: exceptional.reduce((a, t) => a + base(t), 0),
+    pins: exceptional.map((t) => t.epochDay - cycle.start + 1), lastSamePoint, left: home(today).budget.left,
+  };
+}
+
+/** Wallets shown when matching: the ones not archived. */
+export const reconcileWallets = () => data.wallets.filter((w) => !w.archived);
+export function walletBalance(walletId, today = C.todayEpoch()) {
+  const w = byId(data.wallets, walletId);
+  let total = w ? w.opening * rateOf(w.currency) : 0;
+  for (const t of data.txns) {
+    if (t.epochDay > today) continue;
+    if (t.type === 'EXPENSE') { if (t.walletId === walletId) total -= base(t); }
+    else if (t.type === 'INCOME') { if (t.walletId === walletId) total += base(t); }
+    else { if (t.walletId === walletId) total -= base(t); if (t.toWalletId === walletId) total += base(t); }
+  }
+  return total;
+}
+/** Records on this wallet from its last match (or the last 30 days) until today. */
+export function reconcileRecords(walletId, today = C.todayEpoch()) {
+  const last = X.reconLastDay(S().reconciles || [], walletId);
+  return X.reconSince(data.txns.filter((t) => t.walletId === walletId || t.toWalletId === walletId), last, today, (t) => t.epochDay);
+}
+function logReconcile(e) { S().reconciles = X.reconAdd(S().reconciles || [], e); }
+/** The balance already matches (or a missing record was added): only write it down. */
+export function reconcileMatched(walletId, kind = 'MATCH', today = C.todayEpoch()) {
+  logReconcile({ day: today, walletId, kind, amount: 0, note: '' });
+  changed();
+}
+/** An explicit fix: the wallet's balance becomes `actual` (main currency). Not spending, not income: only the opening balance moves, and the fix is written down. */
+export function reconcileAdjust(walletId, actual, note = '', today = C.todayEpoch()) {
+  const w = byId(data.wallets, walletId);
+  if (!w) return;
+  const delta = actual - walletBalance(walletId, today);
+  if (X.reconMatched(delta)) { reconcileMatched(walletId, 'MATCH', today); return; }
+  w.opening += delta / rateOf(w.currency);
+  logReconcile({ day: today, walletId, kind: 'ADJUST', amount: delta, note: String(note || '').trim() });
+  changed();
+}
+/** Repeating spending, as suggestions only. */
+export function repeatSuggestions(today = C.todayEpoch()) {
+  const st = S();
+  const obs = data.txns.filter((t) => isEveryday(t) && t.note && t.note.trim()).map((t) => ({ epochDay: t.epochDay, amount: base(t), note: t.note, categoryId: t.categoryId ?? null }));
+  const bills = data.bills.map((b) => ({ name: b.name, categoryId: b.categoryId ?? null, amount: b.amount * rateOf(b.currency) }));
+  const reserves = (st.reserves || []).filter((r) => !r.done).map((r) => ({ name: r.name, categoryId: r.categoryId ?? null, amount: r.amount }));
+  return X.repeatDetect(obs, bills, reserves, st.repeatDismissed || [], today);
+}
+export function dismissRepeat(sg) { S().repeatDismissed = [...(S().repeatDismissed || []), X.repeatDismissKey(sg)].slice(-200); changed(); }
+/** The newest recent expense that looks exceptional and was not decided yet: { txn, times, usualDay } or null. */
+export function exceptionalSuggestion(today = C.todayEpoch()) {
+  const st = S(), done = new Set(st.exceptionalDismissed || []);
+  const every = data.txns.filter(isEveryday);
+  const candidates = every.filter((t) => t.epochDay >= today - 3 && t.epochDay <= today && !done.has(t.id)).sort((a, b) => (b.id > a.id ? 1 : b.id < a.id ? -1 : 0));
+  for (const t of candidates) {
+    const perDay = {};
+    for (const o of every) if (o.id !== t.id && o.epochDay < t.epochDay) perDay[o.epochDay] = (perDay[o.epochDay] || 0) + base(o);
+    const v = X.unusualCheck(base(t), t.epochDay, perDay);
+    if (v) return { txn: t, times: v.times, usualDay: v.usualDay };
+  }
+  return null;
+}
+export function markExceptional(t, yes) {
+  if (yes) saveTxn({ ...t, exceptional: true });
+  else { S().exceptionalDismissed = [...(S().exceptionalDismissed || []), t.id].slice(-300); changed(); }
+}
+
 export function closeAlert(kind, today = C.todayEpoch()) {
   const cs = C.cycleFor(today, S().cycleStart).start;
   if (kind === 'pace') S().paceAlert = X.alertClose(S().paceAlert, cs, today); else S().leakAlert = X.alertClose(S().leakAlert, cs, today);

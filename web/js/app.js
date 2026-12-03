@@ -11,7 +11,7 @@ import * as X from './extras.js';
 
 const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const VERSION = '1.35.0'; // overwritten from version.txt at publish time (pages.yml)
+const VERSION = '1.36.0'; // overwritten from version.txt at publish time (pages.yml)
 
 const ICON = {
   home: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z',
@@ -202,7 +202,7 @@ function render() {
   if (ui.locked) { app.innerHTML = lockScreen(); $('#pin')?.focus(); return; }
   if (!R.S().onboarded) { app.innerHTML = onboarding(); return; }
   const c = cur();
-  const pages = { home, spend, commit, more, add, income, tagsPage, tagDetail, catMonth, categories, currencyPage, settings, plan, layers: layersPage, wealthPage, piggyPage, goalsPage, monthPlanPage, reportPage, searchPage, assistant: assistantPage };
+  const pages = { home, spend, commit, more, add, income, tagsPage, tagDetail, catMonth, categories, currencyPage, settings, plan, layers: layersPage, trajectoryPage, reconcilePage, wealthPage, piggyPage, goalsPage, monthPlanPage, reportPage, searchPage, assistant: assistantPage };
   const page = pages[c.r === 'currencies' ? 'currencyPage' : c.r] || home;
   if (isTab(c.r)) {
     const tabBtn = ([r, l]) => `<button class="tab ${c.r === r ? 'on' : ''}" data-act="tab" data-r="${r}"><span class="ti">${icon(r)}</span><span>${esc(l)}</span></button>`;
@@ -262,6 +262,7 @@ function home() {
   if (R.S().gentleAlerts !== false) {
     if (s.pace) html += paceCard(s.pace);
     if (s.leak) html += leakCard(s.leak);
+    html += suggestionCards();
   }
   html += forecastCard(s);
   html += `<div class="mini3 two">${card(`<span class="small">Income</span><b>${money(s.income + s.salaryExpected)}</b>`)}${card(`<span class="small">Commitments</span><b>${money(b.committed)}</b>`)}</div>`;
@@ -538,7 +539,7 @@ function reserveSheet(existing) {
     $('#rpreview', el).textContent = `After setting it apart: Available ${money(s.budget.left)} · Reserved ${money(after)} · Free ${money(s.budget.left - after)}`;
   };
   sheet({
-    title: existing ? 'Edit what is set apart' : 'Set money apart for something coming', body: body(), saveLabel: 'Set it apart',
+    title: existing?.id ? 'Edit what is set apart' : 'Set money apart for something coming', body: body(), saveLabel: 'Set it apart',
     onOpen: (el) => {
       preview(el);
       el.addEventListener('input', () => preview(el));
@@ -559,9 +560,154 @@ function reserveSheet(existing) {
       if (!(v > 0)) return 'Type an amount first';
       if (st.cat == null && !name) return 'Pick what it is for';
       const cat = cats.find((c) => c.id === st.cat);
-      R.saveReserve({ ...(existing ? { id: existing.id } : {}), name: name || cat?.name || 'Reserved', amount: v, categoryId: st.cat, dueDay: C.fromIso(val(el, 'due')) ?? null, gradual: st.gradual });
+      R.saveReserve({ ...(existing?.id ? { id: existing.id } : {}), name: name || cat?.name || 'Reserved', amount: v, categoryId: st.cat, dueDay: C.fromIso(val(el, 'due')) ?? null, gradual: st.gradual });
     },
-    onDelete: existing ? () => R.deleteReserve(existing.id) : null,
+    onDelete: existing?.id ? () => R.deleteReserve(existing.id) : null,
+  });
+}
+
+// ---------- 1.35: spending path, matching a balance, suggestions ----------
+
+/** Quiet suggestions on Today: an expense that looks exceptional, and spending that repeats. Nothing happens until you tap. */
+function suggestionCards() {
+  const cur = base();
+  let html = '';
+  const ex = R.exceptionalSuggestion();
+  if (ex) {
+    const t = ex.txn;
+    html += card(`<b>🔶 This looks exceptional</b><div class="pad-t">${esc((t.note || 'Expense') + ' · ' + money(R.base(t)) + ' ' + cur)}</div>
+      <div class="small">It is about ${Math.trunc(ex.times)} times your usual day. Marked exceptional, it still comes off your balance but is left out of your usual spending and the money-lasts guess.</div>
+      <div class="btns"><button class="btn filled" data-act="exc-yes" data-id="${t.id}">Yes, exceptional</button><button class="btn tonal" data-act="exc-no" data-id="${t.id}">No, normal</button></div>`, 'tonal');
+  }
+  const sg = R.repeatSuggestions()[0];
+  if (sg) {
+    const bill = sg.kind === 'BILL';
+    html += card(`<b>${bill ? '💡 This looks like a monthly bill' : '💡 This keeps coming back'}</b><div class="pad-t">${esc(sg.name + ' · ' + money(sg.amount) + ' ' + cur)}</div>
+      <div class="small">Seen ${sg.count} times: ${esc(sg.days.slice(-3).map((d) => C.fmtDay(d)).join(', '))}</div>
+      <div class="small">${bill ? 'Suggestion: add it as a monthly bill so it is planned.' : `Suggestion: set aside ${money(sg.monthly)} a month so it does not surprise you.`}</div>
+      <div class="btns"><button class="btn filled" data-act="rep-add" data-key="${esc(sg.key)}">${bill ? 'Add as a bill' : 'Set it aside'}</button><button class="btn tonal" data-act="rep-ignore" data-key="${esc(sg.key)}">Ignore</button></div>`);
+  }
+  return html;
+}
+function repeatAdd(sg) {
+  const today = C.todayEpoch();
+  if (sg.kind === 'BILL') {
+    let due = C.addMonths(sg.days[sg.days.length - 1], 1, sg.dayOfMonth);
+    while (due < today) due = C.addMonths(due, 1, sg.dayOfMonth);
+    billEditor({ id: 0, name: sg.name, amount: sg.amount, currency: base(), frequency: 'MONTHLY', everyN: 30, anchorDay: sg.dayOfMonth, nextDue: due, categoryId: sg.categoryId, walletId: null, remindDays: 1, variable: false, kind: 'BILL', autoPost: false });
+  } else {
+    reserveSheet({ name: sg.name, amount: Math.round(sg.monthly), categoryId: sg.categoryId, dueDay: null, gradual: true });
+  }
+}
+
+const upDown = (v) => (v > 0 ? '+' : '−') + C.fmt(Math.abs(v));
+/** Everyday spending so far against the same point of earlier months: a range, never a limit and never a daily number. */
+function trajectoryChart(v) {
+  const r = v.result, W = 300, H = 150, pad = 6, n = Math.max(v.cycleLength, 2);
+  const maxV = Math.max(1, ...(r.band || []).map((b) => b.high), ...(r.lastCycle || [0]), ...(r.thisCycle.length ? r.thisCycle : [0]), r.endTotal ? r.endTotal.high : 0) * 1.08;
+  const x = (day) => (pad + (day - 1) / (n - 1) * (W - pad * 2)).toFixed(1);
+  const y = (val) => (H - pad - val / maxV * (H - pad * 2)).toFixed(1);
+  let g = `<line x1="${pad}" y1="${H - 1}" x2="${W - pad}" y2="${H - 1}" stroke="var(--outline)" stroke-width="1.5"/>`;
+  if (r.band) {
+    const up = r.band.map((b, i) => `${x(i + 1)},${y(b.high)}`), lo = r.band.map((b, i) => `${x(i + 1)},${y(b.low)}`).reverse();
+    g += `<polygon points="${up.concat(lo).join(' ')}" fill="var(--good, #2e8b57)" opacity="0.18"/>`;
+  } else if (r.lastCycle && r.lastCycle.length) {
+    g += `<polyline points="${r.lastCycle.map((val, i) => `${x(i + 1)},${y(val)}`).join(' ')}" fill="none" stroke="var(--outline)" stroke-width="3" stroke-linecap="round" stroke-dasharray="0.1 8"/>`;
+  }
+  const mine = r.thisCycle;
+  if (mine.length) {
+    g += `<polyline points="${mine.map((val, i) => `${x(i + 1)},${y(val)}`).join(' ')}" fill="none" stroke="var(--good, #2e8b57)" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    g += `<circle cx="${x(mine.length)}" cy="${y(mine[mine.length - 1])}" r="5" fill="var(--good, #2e8b57)"/>`;
+  }
+  for (const d of v.pins) if (d >= 1 && d <= mine.length) g += `<circle cx="${x(d)}" cy="${y(mine[d - 1])}" r="5" fill="var(--warn, #d9a620)"/>`;
+  return `<svg class="fc-chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Spending path" style="direction:ltr">${g}</svg>`;
+}
+function trajectoryPage() {
+  const v = R.trajectory(), r = v.result, cur = base();
+  const pos = r.position === 'INSIDE' ? pill('Inside your usual range', 'good') : r.position === 'ABOVE' ? pill('Above your usual range', 'warn') : r.position === 'BELOW' ? pill('Below your usual range', 'good') : '';
+  let h = card(label('Everyday spending so far this month') +
+    `<div class="row-flex"><div class="grow"><b class="big-n">${money(r.spent)} ${esc(cur)}</b><div class="small">Day ${r.dayIndex} of ${v.cycleLength}</div></div>${pos}</div>` +
+    (r.now ? `<div class="small">The same point in earlier months:</div><b>${money(r.now.low)} – ${money(r.now.high)} ${esc(cur)}</b>` : '') +
+    trajectoryChart(v) +
+    `<div class="small">${r.enough ? '▮ Range of earlier months' : r.lastCycle ? '··· Last full month' : ''} &nbsp; — This month${v.pins.length ? ' &nbsp; ● Exceptional' : ''}</div>`);
+  if (!r.enough) {
+    h += card(`<b>The range is not ready yet</b><div class="small">A range needs at least ${r.needed} full months, so it is honest and not a guess from one month. A guess for the end of the month shows with it.</div>` +
+      progress(r.fullCycles / r.needed) + `<div class="small">${r.fullCycles} of ${r.needed} full months</div>` +
+      (v.lastSamePoint != null ? `<div class="row-flex line"><span class="grow small">Last full month, same day</span><b>${money(v.lastSamePoint)} ${esc(cur)}</b></div><div class="small">Only to compare, not a measure.</div>` : ''));
+    h += `<div class="small">Meanwhile, the guess for when your money lasts on Today works as before.</div>`;
+  }
+  if (v.exceptional > 0.004) {
+    h += card(`<div class="row-flex line"><span class="grow">Exceptional this month</span><b class="warn-t">${money(v.exceptional)} ${esc(cur)}</b></div>
+      <div class="small">It came off your balance, but it is left out of the usual path.</div>
+      <div class="row-flex line"><span class="grow">Everything that left your balance</span><b>${money(r.spent + v.exceptional)} ${esc(cur)}</b></div><div class="small">Everyday plus exceptional</div>`);
+  }
+  if (r.enough && r.endTotal && r.further) {
+    h += card(label('Likely by the end of the month (a guess)') +
+      `<div class="row-flex line"><span class="grow">Everyday spending in total</span><b>${money(r.endTotal.low)} – ${money(r.endTotal.high)}</b></div>
+       <div class="row-flex line"><div class="grow">Left of your available money<div class="small">If the rest of the month goes like earlier months</div></div><b>${money(v.left - r.further.high)} – ${money(v.left - r.further.low)}</b></div>`, 'tonal green-soft');
+  }
+  h += `<div class="small">Spending comes in lumps, so this is a range, not a line. It is information only: no limit, no daily number.</div>`;
+  h += `<button class="btn text" data-act="traj-how">${ui.trajHow ? 'Hide how it is worked out' : 'How is this worked out?'}</button>`;
+  if (ui.trajHow) {
+    h += card(`<div class="small">Counted: everyday spending (food, transport and so on).</div>
+      <div class="small">Not counted in the usual path (but still off your balance): exceptional spending, bills, instalments, circles, loans, piggy bank and transfers.</div>
+      <div class="small">The range: for each day, the total spent by that day in every earlier full month. With fewer than 6 months it is the lowest to the highest; with 6 or more it is the middle 80%.</div>
+      <div class="small">The guess for the end: what you have spent, plus what earlier months spent after this day.</div>`);
+  }
+  return topbar('Spending path') + `<main class="page">${h}</main>`;
+}
+
+// ---- Match my balance ----
+function reconBlank() { return { wallet: 0, actual: '', ticked: [] }; }
+function reconState() {
+  if (!ui.recon) ui.recon = reconBlank();
+  const ws = R.reconcileWallets();
+  if (!ws.some((w) => w.id === ui.recon.wallet)) ui.recon.wallet = (ws.find((w) => w.id === R.S().lastWallet) || ws[0] || {}).id || 0;
+  return ui.recon;
+}
+function reconOut() {
+  const f = reconState(), cur = base();
+  const actual = C.parseNumber(f.actual), bal = R.walletBalance(f.wallet);
+  if (actual == null) return '';
+  const diff = X.reconDiff(actual, bal);
+  if (X.reconMatched(diff)) return card(`<b>It matches ✓</b><div class="btns"><button class="btn filled" data-act="recon-match">Save this match</button></div>`, 'tonal green-soft');
+  return card(label('Difference') + `<div class="big-n ${diff < 0 ? 'bad-t' : 'good-t'}">${upDown(diff)} ${esc(cur)}</div>
+    <div class="small">${diff < 0 ? 'The app shows more than there is. Maybe an expense was not recorded.' : 'The app shows less than there is. Maybe an income was not recorded.'}</div>`, 'tonal') +
+    `<div class="btns"><button class="btn tonal" data-act="recon-add">Add a missing record</button><button class="btn filled" data-act="recon-fix">Fix the difference</button></div>`;
+}
+function reconcilePage() {
+  const f = reconState(), cur = base(), ws = R.reconcileWallets();
+  const bal = R.walletBalance(f.wallet), recs = R.reconcileRecords(f.wallet);
+  const last = X.reconLastDay(R.S().reconciles || [], f.wallet);
+  const hist = (R.S().reconciles || []).filter((e) => e.walletId === f.wallet).slice(-5).reverse();
+  let h = ws.length > 1 ? chips('recon-wallet', ws.map((w) => [w.id, w.name]), f.wallet) : '';
+  h += card(label('Balance in the app') + `<b class="big-n">${C.fmt(bal)} ${esc(cur)}</b><div class="small">${last == null ? 'Never matched' : 'Matched ' + C.fmtDay(last)}</div>`);
+  h += `<label class="field"><span>Real balance (from your bank app or your pocket)</span><div class="input-wrap"><input id="recon-in" inputmode="decimal" value="${esc(f.actual)}" autocomplete="off"><span class="suffix">${esc(cur)}</span></div></label>`;
+  h += `<div id="recon-out">${reconOut()}</div>`;
+  h += card(label(last == null ? 'Records from the last 30 days' : 'Records since the last match') + `<div class="small">Tick the ones you see on your bank list.</div>` +
+    (recs.length ? '' : `<div class="small">No records in this time.</div>`) +
+    recs.map((t) => {
+      const plus = t.type === 'INCOME' || (t.type === 'TRANSFER' && t.toWalletId === f.wallet);
+      return `<label class="check recon-row"><input type="checkbox" data-act="recon-tick" data-id="${t.id}" ${f.ticked.includes(t.id) ? 'checked' : ''}>
+        <span class="grow"><div class="ellipsis">${esc(t.note || (t.type === 'INCOME' ? 'Income' : t.type === 'TRANSFER' ? 'Transfer' : 'Expense'))}</div><div class="small">${esc(C.fmtDay(t.epochDay))}</div></span>
+        <b class="${plus ? 'good-t' : ''}">${plus ? '+' : '−'}${C.fmt(R.base(t))}</b></label>`;
+    }).join('') + (recs.length ? `<div class="small" id="recon-count">${f.ticked.length} of ${recs.length} ticked</div>` : ''));
+  if (hist.length) h += card(label('Match history') + hist.map((e) => `<div class="row-flex line"><span class="grow small">${esc(C.fmtDay(e.day))}</span><span class="small">${e.kind === 'ADJUST' ? 'Fixed ' + upDown(e.amount) : 'Matched'}</span></div>`).join(''));
+  h += `<div class="small">Nothing is sent to a bank. You type the number yourself and it stays on your phone.</div>`;
+  return topbar('Match my balance') + `<main class="page form">${h}</main>`;
+}
+function reconFixSheet() {
+  const f = reconState(), cur = base(), actual = C.parseNumber(f.actual);
+  if (actual == null) return;
+  const bal = R.walletBalance(f.wallet), delta = actual - bal;
+  sheet({
+    title: 'Fix the difference', saveLabel: 'Write down the fix',
+    body: `<div class="small">Not sure where the difference came from? The balance becomes the real one and the fix is written down with its day.</div>
+      <div class="row-flex line"><span class="grow">Before</span><span>${C.fmt(bal)} ${esc(cur)}</span></div>
+      <div class="row-flex line"><span class="grow">Fix</span><span>${upDown(delta)} ${esc(cur)}</span></div>
+      <div class="row-flex line"><span class="grow">After</span><b>${C.fmt(actual)} ${esc(cur)}</b></div>
+      <div class="small">It is not counted as spending or income, so your month and your usual spending do not change.</div>` + field('note', 'Note (optional)', ''),
+    onSave: (el) => { R.reconcileAdjust(f.wallet, actual, val(el, 'note')); ui.recon = reconBlank(); },
   });
 }
 
@@ -642,6 +788,7 @@ function forecastCard(s) {
   }
   lines += `<div class="small fc-line">Based on the middle of your days, without exceptional spending.</div>`;
   lines += forecastChart(s, tone);
+  lines += `<button class="btn text" data-act="open" data-r="trajectoryPage">Compare with earlier months ›</button>`;
   return card(label('Month-end forecast') + `<div class="row-flex"><div class="grow mid">${esc(head)}</div>${pl}</div>${lines}`, st === 'over' ? 'tonal' : '');
 }
 /** Solid line: spending so far. Dashed: the budget. Dotted in the state colour: where today's pace ends. Dot: today. */
@@ -1372,6 +1519,8 @@ function initAdd(c, t) {
     const cat = R.categories().find((x) => x.id === s.lastCategory);
     if (cat) { st.categoryId = cat.id; st.parentId = cat.parentId ?? cat.id; }
   }
+  if (c.amount) st.input = String(c.amount);
+  if (c.wallet) st.walletId = c.wallet;
   return st;
 }
 
@@ -2525,6 +2674,8 @@ function more() {
     big('🎯', 'Goals', 'Umra, a car, a laptop, each with its own date', 'goalsPage') +
     big('🏦', 'Everything I own', 'Your money and gold in one number, in dollars and gold, and how it changed', 'wealthPage') +
     big('🧩', 'Spending layers', 'Fixed, essential and optional, the days you spend on, and your buying power', 'layers') +
+    big('📈', 'Spending path', 'Everyday spending so far against earlier months, as a range', 'trajectoryPage') +
+    big('⚖️', 'Match my balance', 'Type your real balance, see the difference, add what is missing or fix it', 'reconcilePage') +
     big('🧮', 'Plan ahead', 'Can I afford this? What if I save? When money runs short', 'plan') +
     big('💰', 'Income & salary', 'Your monthly salary, other income, money set aside', 'income') +
     big('📊', 'Category by month', 'Pick a category or tag: total, every day, and all its spending', 'catMonth') +
@@ -2819,7 +2970,9 @@ function onboarding() {
     ${numField('salaryDay', 'Salary day of the month', 1, { int: true })}
     <div class="small">Your month starts on the salary day.</div>
     <button class="btn filled wide" data-act="start">Start</button>
-    <div class="small">You can change all of this later in More.</div></main>`;
+    <div class="small">You can change all of this later in More.</div>
+    <div class="card pad-t"><div class="small">Already use Pocketta? Bring your data back from your Google account.</div>
+      <button class="btn outline google" data-act="sync-in"><span class="gdot"></span>Sign in with Google</button></div></main>`;
 }
 
 function lockScreen() {
@@ -2861,6 +3014,10 @@ function holdToRemove() {
 }
 
 function afterRender(c) {
+  if (c.r === 'reconcilePage') {
+    const i = $('#recon-in');
+    if (i) i.addEventListener('input', () => { reconState().actual = i.value; $('#recon-out').innerHTML = reconOut(); });
+  }
   if (c.r === 'searchPage') {
     const q = $('#sr-q');
     q.addEventListener('input', () => { ui.search.q = q.value; $('#sr-out').innerHTML = searchOut(); });
@@ -2996,6 +3153,15 @@ const actions = {
   'toggle-limit': (el) => R.setSetting('limitAlert', el.checked),
   'toggle-gentle': (el) => R.setSetting('gentleAlerts', el.checked),
   'add-reserve': () => reserveSheet(null),
+  'exc-yes': (el) => { const t = R.byId(R.data.txns, +el.dataset.id); if (t) R.markExceptional(t, true); },
+  'exc-no': (el) => { const t = R.byId(R.data.txns, +el.dataset.id); if (t) R.markExceptional(t, false); },
+  'rep-add': (el) => { const sg = R.repeatSuggestions().find((x) => x.key === el.dataset.key); if (sg) repeatAdd(sg); },
+  'rep-ignore': (el) => { const sg = R.repeatSuggestions().find((x) => x.key === el.dataset.key); if (sg) R.dismissRepeat(sg); },
+  'traj-how': () => { ui.trajHow = !ui.trajHow; render(); },
+  'recon-match': () => { R.reconcileMatched(reconState().wallet); ui.recon = reconBlank(); },
+  'recon-add': () => { const f = reconState(), a = C.parseNumber(f.actual); if (a == null) return; const d = X.reconDiff(a, R.walletBalance(f.wallet)); go('add', { type: X.reconSuggestedType(d), amount: Math.abs(Math.round(d * 100) / 100), wallet: f.wallet }); },
+  'recon-fix': () => reconFixSheet(),
+  'recon-tick': (el) => { const f = reconState(), id = +el.dataset.id; f.ticked = el.checked ? [...f.ticked, id] : f.ticked.filter((x) => x !== id); const n = $('#recon-count'); if (n) n.textContent = `${f.ticked.length} of ${R.reconcileRecords(f.wallet).length} ticked`; },
   'edit-reserve': (el) => { const r = (R.S().reserves || []).find((x) => x.id === +el.dataset.id); if (r) reserveSheet(r); },
   'close-alert': (el) => R.closeAlert(el.dataset.k),
   'move-tier': (el) => moveTierSheet(+el.dataset.id, el.dataset.t, el.dataset.n),
@@ -3066,6 +3232,7 @@ const actions = {
       if (group === 'goal') st.goal = +v;
       if (group === 'need' || group === 'how') st[group] = el.classList.contains('on') ? v : '';
     }
+    if (group === 'recon-wallet') { ui.recon = { wallet: +el.dataset.val, actual: '', ticked: [] }; render(); }
     if (group === 'cmpick') { ui.cmKey = el.dataset.val; render(); }
     if (group === 'catkind') { ui.catKind = el.dataset.val; render(); }
     if (group === 'theme') { R.setSetting('theme', el.dataset.val); }
@@ -3386,8 +3553,15 @@ R.onChange(() => { if (cur().r !== 'add') render(); });
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     // A new version installs in the background; when it takes over, say so and offer the update.
     const had = !!navigator.serviceWorker.controller;
-    navigator.serviceWorker.addEventListener('controllerchange', () => { if (had) { ui.updateReady = true; if (!ui.locked) render(); toast('A new version is ready. Tap Update on Today.', 6000); } });
-    navigator.serviceWorker.register('./sw.js').then((reg) => {
+    // A new version took over: reload quietly when nothing is being typed (no sheet open, not on the Add page), so an installed copy that stays open is never old. Otherwise offer the Update button.
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!had || reloaded) return;
+      const busy = document.querySelector('.scrim') || cur().r === 'add' || ui.locked || ui.chat.busy;
+      if (!busy) { reloaded = true; location.reload(); return; }
+      ui.updateReady = true; if (!ui.locked) render(); toast('A new version is ready. Tap Update on Today.', 6000);
+    });
+    navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
       const check = () => reg.update().catch(() => {});
       check();
       document.addEventListener('visibilitychange', () => { if (!document.hidden) check(); });

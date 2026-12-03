@@ -30,6 +30,9 @@ jobs:
           V="$(tr -d '[:space:]' < version.txt)"
           sed -i "s/^const VERSION = '[^']*';/const VERSION = '$V';/" web/js/app.js
           grep -n "^const VERSION" web/js/app.js
+          # A new cache name on every release makes the service worker file change, so installed copies update by themselves.
+          sed -i "s/^const CACHE = '[^']*';/const CACHE = 'pocketta-v$V';/" web/sw.js
+          grep -n "^const CACHE" web/sw.js
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
