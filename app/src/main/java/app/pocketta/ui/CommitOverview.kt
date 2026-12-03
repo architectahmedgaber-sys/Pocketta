@@ -8,6 +8,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -337,6 +339,8 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
     var version by remember { mutableIntStateOf(0) }
     var iconFor by remember { mutableStateOf<CItem?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var byStatus by remember { mutableStateOf(true) }
+    var showCalendar by remember { mutableStateOf(false) }
 
     var editBill by remember { mutableStateOf<Bill?>(null) }
     var editInst by remember { mutableStateOf<Installment?>(null) }
@@ -463,6 +467,50 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
         }
     }
 
+    @Composable
+    fun StatusLine(item: CItem) {
+        val can = selectable(item, off)
+        val isLate = !item.paid && !item.incoming && item.date.isBefore(today)
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 64.dp)
+                .pointerInput(item.kind, item.refId, item.date) {
+                    detectTapGestures(onTap = { open(item) }, onLongPress = { if (can) confirmItems = listOf(item) })
+                }
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(CircleShape)
+                    .border(1.8.dp, if (item.paid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
+                    .background(if (item.paid) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                    .then(if (can) Modifier.clickable { paySingle(item) } else Modifier),
+                contentAlignment = Alignment.Center,
+            ) { Icon(LineIcons.Check, contentDescription = "Mark as paid", tint = if (item.paid) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, modifier = Modifier.size(22.dp)) }
+            CommitBadge(item, 40, version, onClick = { iconFor = item })
+            Column(Modifier.weight(1f)) {
+                Text(item.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium)
+                Text(
+                    item.date.format(dowFmt) + " · " + (if (isLate) "Late · " else "") + item.sub, style = MaterialTheme.typography.bodySmall,
+                    color = if (isLate) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                (if (item.incoming) "+" else "") + Money.fmt(item.amount), fontWeight = FontWeight.SemiBold,
+                color = if (item.incoming) Good else if (item.paid) MaterialTheme.colorScheme.onSurfaceVariant else Color.Unspecified,
+            )
+        }
+    }
+
+    // Open payments by status: late, soon (within 5 days), later.
+    val openList = shown.filter { !it.paid && it.kind != CKind.INCOME && !it.incoming }.sortedBy { it.date }
+    val lateStatus = if (off == 0) openList.filter { it.date.isBefore(today) } else emptyList()
+    val soonStatus = if (off == 0) openList.filter { !it.date.isBefore(today) && !it.date.isAfter(today.plusDays(5)) } else emptyList()
+    val laterStatus = openList.filter { it !in lateStatus && it !in soonStatus }
+    val lateColor = MaterialTheme.colorScheme.error
+    val soonColor = Warn
+    val laterColor = MaterialTheme.colorScheme.onSurfaceVariant
+
     // Groups by company or type, biggest first; paid ones and income go below.
     val groupList = shown.filter { !it.paid && it.kind != CKind.INCOME }.groupBy { groupOf(it, insts) }
         .entries.sortedByDescending { e -> e.value.sumOf { x -> x.amount } }
@@ -482,8 +530,13 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
     Box(modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
             item {
-                SectionCard(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), container = MaterialTheme.colorScheme.primaryContainer) {
-                    Label("Left to pay this month")
+                SectionCard(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), container = MaterialTheme.colorScheme.secondaryContainer) {
+                    val totalN = all.count { !it.incoming && it.kind != CKind.INCOME }
+                    val paidN = all.count { it.paid && !it.incoming && it.kind != CKind.INCOME }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Label("Left to pay this month", Modifier.weight(1f))
+                        Text("$paidN / $totalN", fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
+                    }
                     Big(Money.short(left) + " " + prefs.baseCurrency, size = 34)
                     Text(
                         if (leftCount == 0) "Nothing left to pay. Well done!" else if (leftCount == 1) "1 payment to go" else "$leftCount payments to go",
@@ -534,7 +587,14 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
                     }
                 }
             }
-            if (off == 0) item {
+            item {
+                Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = byStatus, onClick = { byStatus = true }, label = { Text("By status") })
+                    FilterChip(selected = !byStatus, onClick = { byStatus = false }, label = { Text("By provider") })
+                    FilterChip(selected = showCalendar, onClick = { showCalendar = !showCalendar }, label = { Text("Calendar and coming months") })
+                }
+            }
+            if (off == 0 && showCalendar) item {
                 SectionCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
                     Label("Coming months")
                     val top = outlook.maxOf { it.second }.coerceAtLeast(1.0)
@@ -586,7 +646,7 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
                     IconButton(onClick = { off++; selected = null }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next month") }
                 }
             }
-            item {
+            if (showCalendar) item {
                 SectionCard(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Row(Modifier.fillMaxWidth()) {
                         for (n in listOf("Sa", "Su", "Mo", "Tu", "We", "Th", "Fr")) {
@@ -652,7 +712,25 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
             if (groupList.isEmpty() && paidList.isEmpty()) item {
                 Text("Nothing here.", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            for (e in groupList) {
+            if (byStatus) {
+                for ((title, list, color) in listOf(
+                    Triple("Late", lateStatus, lateColor),
+                    Triple("Coming in 5 days", soonStatus, soonColor),
+                    Triple("Later this month", laterStatus, laterColor),
+                )) if (list.isNotEmpty()) {
+                    item(key = "st-$title") {
+                        Row(Modifier.padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Box(Modifier.size(22.dp).clip(CircleShape).background(color.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
+                                Text(list.size.toString(), color = color, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Text(title, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                            Text(Money.short(list.sumOf { it.amount }), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    items(list.size, key = { "st-$title-${selKey(list[it])}" }) { StatusLine(list[it]) }
+                }
+            }
+            for (e in (if (byStatus) emptyList() else groupList)) {
                 val key = e.key.first
                 val list = e.value.sortedBy { it.date }
                 val pick = list.filter { selectable(it, off) }
@@ -713,7 +791,7 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
                         Text(if (isOpen) "⌃" else "⌄", fontSize = 20.sp)
                     }
                 }
-                if (isOpen) items(paidList.size, key = { "paid-$it-${paidList[it].refId}" }) { Line(paidList[it]) }
+                if (isOpen) items(paidList.size, key = { "paid-$it-${paidList[it].refId}" }) { if (byStatus) StatusLine(paidList[it]) else Line(paidList[it]) }
             }
             if (incomeList.isNotEmpty()) {
                 item { Label("Income", Modifier.padding(start = 20.dp, top = 8.dp, bottom = 4.dp)) }
@@ -740,7 +818,8 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
         if (pickedItems.isEmpty()) Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) {
             ExtendedFloatingActionButton(
                 onClick = { menuOpen = true },
-                icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+                icon = { Icon(LineIcons.Plus, contentDescription = null) },
                 text = { Text("Add") },
             )
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {

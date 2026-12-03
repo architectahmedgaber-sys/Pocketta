@@ -57,7 +57,7 @@ fun AppRoot(repo: Repo, nav: Nav, prefs: Prefs, authenticate: (String, () -> Uni
                 when (current) {
                     Route.Home -> Box(m) { HomeScreen(repo, nav, prefs, Modifier); AddFab(nav, Modifier.align(Alignment.BottomEnd)) }
                     Route.Month -> Box(m) { MonthScreen(repo, nav, prefs, Modifier); AddFab(nav, Modifier.align(Alignment.BottomEnd)) }
-                    Route.Commit -> Box(m) { CommitmentsScreen(repo, nav, prefs, Modifier); AddFab(nav, Modifier.align(Alignment.BottomEnd)) }
+                    Route.Commit -> CommitmentsScreen(repo, nav, prefs, m)
                     Route.Assistant -> AssistantScreen(repo, nav, prefs, m)
                     Route.More -> MoreScreen(repo, nav, prefs, m)
                     else -> CommitmentsScreen(repo, nav, prefs, m)

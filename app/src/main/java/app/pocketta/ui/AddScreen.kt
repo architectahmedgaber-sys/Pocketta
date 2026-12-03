@@ -68,6 +68,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.heightIn
 import app.pocketta.core.CycleMath
 import app.pocketta.core.LimitLevels
 import app.pocketta.core.Money
@@ -126,6 +127,10 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
     var favs by remember { mutableStateOf<List<Favourite>>(emptyList()) }
     LaunchedEffect(Unit) { favs = repo.favourites() }
     var typeByHand by remember { mutableStateOf(false) }
+    // New entries start with one sentence, then a review you can change; the extra fields stay folded until asked for.
+    val simple = route.txnId == 0L && route.smsId == 0 && (route.type == TxType.EXPENSE || route.type == TxType.INCOME)
+    var reviewing by remember { mutableStateOf(route.amount > 0 || route.note.isNotBlank() || route.category != 0L || route.day != 0L || route.wallet != 0L) }
+    var detailsOpen by remember { mutableStateOf(false) }
     var loanOpen by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
     val amountFocus = remember { FocusRequester() }
@@ -227,7 +232,7 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
         (loanIntent || type == TxType.TRANSFER || type == PIGGY || categoryId != null) &&
         (!isBorrowed || person.isNotBlank())
 
-    fun save() {
+    fun save(another: Boolean = false) {
         if (!canSave || amount == null) return
         if (loanIntent) { loanOpen = true; return }
         scope.launch {
@@ -262,10 +267,15 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                 else UndoBus.show("Saved") { repo.saveTxn(oldCopy) }
                 if (route.smsId != 0) repo.dismissSmsCard(route.smsId)
             }
-            nav.back()
+            if (another && editing == null) {
+                input = ""; noteField = ""; categoryId = null; parentId = null; pickedByHand = false; tagsText = ""
+                need = ""; how = ""; place = ""; exceptional = false; reviewing = false; detailsOpen = false; typeByHand = false
+            } else nav.back()
         }
     }
 
+    val listen = rememberVoiceInput(prefs.lang, onText = { noteField = it }, onMessage = { scanState = it.ifBlank { null } }, allowOnline = true)
+    LaunchedEffect(simple, reviewing) { if (simple && !reviewing) runCatching { focus.requestFocus() } }
     val title = when {
         editing != null -> "Edit"
         type == TxType.INCOME -> "Add income"
@@ -289,6 +299,52 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                 Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                if (simple && !reviewing) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        val kinds = listOf(TxType.EXPENSE to "Expense", TxType.INCOME to "Income")
+                        kinds.forEachIndexed { i, (t, label) ->
+                            SegmentedButton(
+                                selected = type == t, onClick = { type = t; typeByHand = true; categoryId = null; parentId = null; pickedByHand = false },
+                                shape = SegmentedButtonDefaults.itemShape(i, kinds.size),
+                            ) { Text(label) }
+                        }
+                    }
+                    Label("Write it like you speak")
+                    OutlinedTextField(
+                        value = noteField, onValueChange = { noteField = it },
+                        placeholder = { Text("taxi 80") },
+                        textStyle = MaterialTheme.typography.headlineSmall,
+                        minLines = 2, shape = FieldShape,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Sentences),
+                        keyboardActions = KeyboardActions(onDone = { if (noteField.isNotBlank()) reviewing = true }),
+                        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    )
+                    Text("Examples: taxi 80 · coffee 100 · rent 4000 on the 1st", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (favs.isNotEmpty() && type == TxType.EXPENSE) {
+                        Label("Quick repeat")
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (f in favs) FavChip(
+                                f.note + " " + Money.fmt(f.amount),
+                                onTap = {
+                                    scope.launch {
+                                        val t = repo.addFavourite(f)
+                                        checkOverBudget(context, repo, prefs)
+                                        UndoBus.show("Saved") { repo.deleteTxn(t) }
+                                        nav.back()
+                                    }
+                                },
+                                onHold = { scope.launch { repo.hideFavourite(f); favs = repo.favourites() } },
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        androidx.compose.material3.FilledTonalButton(onClick = { listen() }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("🎤 Voice") }
+                        if (type == TxType.EXPENSE) {
+                            androidx.compose.material3.FilledTonalButton(onClick = { startCamera(); reviewing = true }, modifier = Modifier.weight(1f).heightIn(min = 56.dp)) { Text("Receipt") }
+                        }
+                    }
+                    scanState?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                } else {
                 if (editing?.source.let { it != null && it != Source.NONE }) {
                     Text("This was recorded from a bill, installment, gam'eya or loan.", style = MaterialTheme.typography.bodySmall)
                 }
@@ -309,7 +365,6 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                         )
                     }
                 }
-                val listen = rememberVoiceInput(prefs.lang, onText = { noteField = it }, onMessage = { scanState = it.ifBlank { null } }, allowOnline = true)
                 val micButton: (@Composable () -> Unit)? = if (editing == null) { { TextButton(onClick = { listen() }) { Text("🎤") } } } else null
                 OutlinedTextField(
                     value = noteField,
@@ -453,6 +508,18 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                     }
                 }
                 if (type != PIGGY) {
+                if (simple) Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceContainer)
+                        .clickable { detailsOpen = !detailsOpen }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Optional details", fontWeight = FontWeight.Medium)
+                        Text("Need or want, tags, one-off, how and where", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Text(if (detailsOpen) "⌃" else "⌄", fontSize = 20.sp)
+                }
+                if (!simple || detailsOpen) {
                 if (prefs.addNeed && type == TxType.EXPENSE) {
                     Label("Need or want?")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -497,6 +564,7 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                         }
                     }
                 }
+                }
                 val today = LocalDate.now()
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(selected = date == today, onClick = { date = today }, label = { Text("Today") })
@@ -511,12 +579,26 @@ fun AddScreen(repo: Repo, nav: Nav, prefs: Prefs, route: Route.Add) {
                 }
                 }
                 Gap(4)
+                }
             }
-            Button(
-                onClick = { save() }, enabled = canSave,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(54.dp),
-                shape = RoundedCornerShape(18.dp),
-            ) { Text(if (editing != null) "Save changes" else if (type == PIGGY) "Save in piggy bank" else if (loanIntent) "Next: see the schedule" else "Save", fontSize = 17.sp) }
+            if (simple && !reviewing) {
+                Button(
+                    onClick = { reviewing = true }, enabled = noteField.isNotBlank() || input.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(54.dp),
+                    shape = RoundedCornerShape(18.dp),
+                ) { Text("Review before saving", fontSize = 17.sp) }
+            } else {
+                Button(
+                    onClick = { save() }, enabled = canSave,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp).height(54.dp),
+                    shape = RoundedCornerShape(18.dp),
+                ) { Text(if (editing != null) "Save changes" else if (type == PIGGY) "Save in piggy bank" else if (loanIntent) "Next: see the schedule" else "Save", fontSize = 17.sp) }
+                if (simple && !loanIntent) androidx.compose.material3.OutlinedButton(
+                    onClick = { save(another = true) }, enabled = canSave,
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 10.dp).height(50.dp),
+                    shape = RoundedCornerShape(18.dp),
+                ) { Text("Save and add another") }
+            }
         }
     }
     if (loanOpen) {

@@ -1,6 +1,15 @@
 package app.pocketta.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.FilterChip
@@ -58,6 +67,8 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
     // 0 = this month, 1 = last month, -1 = next month (up to 3 ahead).
     var offset by remember { mutableIntStateOf(0) }
     var openCats by remember { mutableStateOf(setOf<Long>()) }
+    var insights by remember { mutableStateOf(false) }
+    var homeState by remember { mutableStateOf<app.pocketta.data.HomeState?>(null) }
     var search by remember { mutableStateOf("") }
     val today = LocalDate.now()
     val context = LocalContext.current
@@ -83,6 +94,7 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
     var trend by remember { mutableStateOf<List<Pair<String, Double>>>(emptyList()) }
     // Categories that have a monthly limit, with what they spent in the cycle shown (for the Budgets card).
     var limited by remember { mutableStateOf<List<LimitLevels.Item>>(emptyList()) }
+    LaunchedEffect(offset, txns, categories) { homeState = if (offset == 0) repo.home() else null }
     LaunchedEffect(offset, txns, categories) { limited = if (offset >= 0) repo.limitedCategorySpend(today, offset) else emptyList() }
     LaunchedEffect(cycle.start, txns) {
         val cs = ArrayList<app.pocketta.core.Cycle>()
@@ -151,22 +163,53 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 }
             }
             item {
+                // The month in layers: what was really spent, the fixed commitments, what is reserved, and what is still free.
+                val reservedNow = homeState?.reserved ?: 0.0
+                val freeNow = homeState?.free ?: 0.0
+                val layerRows = listOf(
+                    Triple("Actual spending", spent, MaterialTheme.colorScheme.primary),
+                    Triple("Fixed commitments", commitTotal, InfoBlue),
+                ) + (if (homeState != null) listOf(Triple("Reserved", reservedNow, Reserved), Triple("Free", freeNow, MaterialTheme.colorScheme.outlineVariant)) else emptyList())
+                val layerTotal = layerRows.sumOf { it.second.coerceAtLeast(0.0) }
                 SectionCard(Modifier.padding(horizontal = 16.dp)) {
-                    Label(if (offset < 0) "Planned for this month" else "Income and commitments")
-                    Gap(6)
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Income", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Big(Money.short(maxOf(income, 0.0) + timeline.filter { it.incoming && !it.paid }.sumOf { it.amount }), Good, size = 20)
+                    Label(if (offset < 0) "Planned for this month" else "This month in layers")
+                    Gap(8)
+                    if (layerTotal > 0) {
+                        Row(Modifier.fillMaxWidth().height(10.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
+                            for ((_, v, c) in layerRows) if (v > 0) Box(Modifier.weight((v / layerTotal).toFloat()).fillMaxHeight().background(c))
                         }
-                        Column(Modifier.weight(1f)) {
-                            Text("Commitments", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Big(Money.short(commitTotal), size = 20)
+                        Gap(8)
+                    }
+                    for ((name, v, c) in layerRows) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(c))
+                            Column(Modifier.weight(1f)) {
+                                Text(name, fontWeight = FontWeight.Medium)
+                                Text(
+                                    when (name) {
+                                        "Actual spending" -> "Everyday spending so far"
+                                        "Fixed commitments" -> "Paid ${Money.short(commitTotal - commitLeft)} · ${Money.short(commitLeft)} left"
+                                        "Reserved" -> "Set apart for what is coming"
+                                        else -> "What is left to spend"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Text(Money.short(v), fontWeight = FontWeight.SemiBold)
                         }
+                    }
+                    if (expectedIncome > 0 || income > 0) {
+                        Text("Income ${Money.short(maxOf(income, 0.0) + timeline.filter { it.incoming && !it.paid }.sumOf { it.amount })}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                Gap()
+                SectionCard(Modifier.padding(horizontal = 16.dp), onClick = { nav.open(Route.Trajectory) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text("Still to pay", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Big(Money.short(commitLeft), Warn, size = 20)
+                            Text("Spending path", fontWeight = FontWeight.SemiBold)
+                            Text("Everyday spending so far against earlier months, as a range", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
+                        Text("›", fontSize = 24.sp, color = MaterialTheme.colorScheme.outline)
                     }
                 }
                 Gap()
@@ -180,16 +223,6 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 }
             }
             item { Column {
-                Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    SectionCard(Modifier.weight(1f)) {
-                        Label("Spent")
-                        Big(Money.short(spent), size = 22)
-                    }
-                    SectionCard(Modifier.weight(1f)) {
-                        Label("Income")
-                        Big(Money.short(income), Good, size = 22)
-                    }
-                }
                 if (saved > 0) {
                     Gap()
                     SectionCard(Modifier.padding(horizontal = 16.dp)) {
@@ -201,6 +234,9 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 Gap()
             } }
             if (perParent.isNotEmpty()) {
+                item { TextButton(onClick = { insights = !insights }, modifier = Modifier.padding(horizontal = 12.dp)) { Text(if (insights) "Hide insights" else "More insights ›") } }
+            }
+            if (perParent.isNotEmpty() && insights) {
                 item { Column {
                     DonutCard(perParent.map { DonutItem(byId[it.key]?.name ?: "No category", it.value, byId[it.key]?.monthlyLimit ?: 0.0) }, spent, Modifier.padding(horizontal = 16.dp))
                     Gap()
@@ -247,6 +283,8 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                                 Modifier.fillMaxWidth().clickable { openCats = if (isOpen) openCats - key else openCats + key }.padding(vertical = 6.dp)
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Initial(c?.name ?: "—", size = 36)
+                                    Spacer(Modifier.width(10.dp))
                                     Text(c?.name ?: "No category", Modifier.weight(1f))
                                     Text(
                                         if (limit > 0) "${Money.short(total)} / ${Money.short(limit)}" else "${Money.short(total)} · ${if (spent > 0) (total / spent * 100).toInt() else 0}%",

@@ -7,7 +7,7 @@
   --bg: #f6f4ee; --surface: #ffffff; --surface-2: #ffffff; --variant: #efebe0;
   --text: #1b2420; --muted: #5b665f; --outline: #7c867f; --outline-v: #e3decf;
   --shadow: 0 1px 2px rgba(27, 36, 32, .05), 0 6px 18px rgba(27, 36, 32, .05);
-  --scrim: rgba(0, 0, 0, .35);
+  --scrim: rgba(0, 0, 0, .35); --info: #34557f;
   color-scheme: light;
 }
 :root[data-theme="light"] { color-scheme: light; }
@@ -21,7 +21,7 @@
     --bg: #0e1411; --surface: #17201c; --surface-2: #17201c; --variant: #202b26;
     --text: #e9e6db; --muted: #9daaa2; --outline: #66746c; --outline-v: #2a3731;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3);
-    --scrim: rgba(0, 0, 0, .55);
+    --scrim: rgba(0, 0, 0, .55); --info: #9dbdeb;
     color-scheme: dark;
   }
 }
@@ -34,7 +34,7 @@
     --bg: #0e1411; --surface: #17201c; --surface-2: #17201c; --variant: #202b26;
     --text: #e9e6db; --muted: #9daaa2; --outline: #66746c; --outline-v: #2a3731;
     --shadow: 0 1px 2px rgba(0, 0, 0, .3);
-    --scrim: rgba(0, 0, 0, .55);
+    --scrim: rgba(0, 0, 0, .55); --info: #9dbdeb;
     color-scheme: dark;
 }
 
@@ -535,3 +535,15 @@ p { margin: 0; }
 .wd-col i { display: block; width: 100%; border-radius: 4px; background: var(--outline-v); }
 .wd-col i.top { background: var(--good); }
 .switch-row span .small { display: block; }
+
+.stack { display: flex; height: 10px; border-radius: 6px; overflow: hidden; background: var(--variant); margin: 6px 0; }
+.stack i { display: block; height: 100%; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.statushead { display: flex; align-items: center; gap: 8px; padding: 14px 4px 2px; font-weight: 600; }
+.statushead .cnt { min-width: 22px; height: 22px; border-radius: 11px; display: grid; place-items: center; font-size: 12px; background: var(--variant); }
+.statushead.late { color: var(--error); } .statushead.soon { color: var(--warn); } .statushead.later { color: var(--muted); }
+.checkc { width: 44px; height: 44px; border-radius: 50%; border: 1.8px solid var(--outline); background: none; color: var(--outline); display: grid; place-items: center; cursor: pointer; flex: none; }
+.checkc.on { border-color: var(--primary); background: var(--primary-c); color: var(--primary); }
+.opt-toggle { display: flex; align-items: center; gap: 8px; padding: 14px 16px; border-radius: 16px; background: var(--surface); border: 1px solid var(--outline-v); cursor: pointer; }
+.big-input { font-size: 22px !important; }
+.card:not(.hero) .hero-n { color: var(--primary); }

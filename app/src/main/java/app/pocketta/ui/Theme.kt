@@ -96,6 +96,8 @@ val HeroGradient @Composable get() = if (LocalDark.current) listOf(Color(0xFF1E3
 /** The gold accent of the new look: hero number, progress bars, the add button. */
 /** Money set apart (reserved, saved): gold, darker on light and lighter on dark so it always reads. */
 val Reserved @Composable get() = if (LocalDark.current) Color(0xFFE3C27C) else Color(0xFF8F6A1C)
+/** Blue for information and expectations. */
+val InfoBlue @Composable get() = if (LocalDark.current) Color(0xFF9DBDEB) else Color(0xFF34557F)
 val GoldAccent = Color(0xFF8F6A1C)
 val Good @Composable get() = if (LocalDark.current) Color(0xFF7FCBA8) else Color(0xFF1F5C48)
 
