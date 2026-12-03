@@ -5,9 +5,9 @@ import org.junit.Test
 
 class ExplainTest {
     @Test fun bridgeAddsUpWhenEveryReasonIsListed() {
-        // Available 832.4 -> Everything I own 831.4 (the example from the mock).
+        // Available 1661.4 (it already holds the money from before the month) -> Everything I own 831.4.
         val b = Explain.bridge(
-            available = 832.4, total = 831.4, commitments = 800.0, setAside = 600.0, salaryExpected = 2500.0,
+            available = 1661.4, total = 831.4, commitments = 800.0, setAside = 600.0, salaryExpected = 2500.0,
             futureIncome = 1.0, spreadSpent = 0.0, piggy = 200.0, gold = 71.0,
         )
         assertEquals(0.0, b.unexplained, 1e-9)
