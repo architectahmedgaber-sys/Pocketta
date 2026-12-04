@@ -242,7 +242,7 @@ export function finishFreshStart(balance, salaryArrived, paidMode) {
   const today = C.todayEpoch(), cycle = C.cycleFor(today, S().cycleStart);
   // Starting money typed in an earlier run is replaced, never added to. Unless the balance is "from before the month", nothing is carried over from last month.
   data.txns = data.txns.filter((t) => t.source !== 'OPENING');
-  if (paidMode !== FRESH_PAID_FROM_START) for (const w of data.wallets) w.opening = 0;
+  if (paidMode === FRESH_PAID_NOW) for (const w of data.wallets) w.opening = 0;
   const replay = { inst: new Map(), circle: new Map(), bills: [] };
   const orig = { inst: new Map(), circle: new Map(), bill: new Map() };
   const inCycle = (d) => d >= cycle.start && d < cycle.nextStart;
@@ -271,7 +271,7 @@ export function finishFreshStart(balance, salaryArrived, paidMode) {
   }
   const cat = categoryNamed('Salary', 'INCOME');
   const mine = () => data.txns.filter((t) => t.type === 'INCOME' && cycle.contains(t.epochDay));
-  if (paidMode === FRESH_PAID_FROM_START) {
+  if (paidMode !== FRESH_PAID_NOW) {
     // The balance is the money before this month's salary: take the salary record out first, it is added back below.
     data.txns = data.txns.filter((t) => !(t.type === 'INCOME' && cycle.contains(t.epochDay) && (t.source === 'SALARY' || (cat != null && t.categoryId === cat && !t.source))));
   } else if (salaryArrived) {
@@ -303,10 +303,11 @@ export function finishFreshStart(balance, salaryArrived, paidMode) {
     for (const id of replay.bills) records('BILL', id).forEach((t) => drop.add(t));
     if (drop.size) data.txns = data.txns.filter((t) => !drop.has(t));
   }
-  if (paidMode === FRESH_PAID_FROM_START) {
+  if (paidMode !== FRESH_PAID_NOW) {
+    // Left from last month first (editable, 0 by default), then salary and payments on top.
     setOpening();
     if (salaryArrived) ensureSalary();
-    replayAll();
+    if (paidMode === FRESH_PAID_FROM_START) replayAll();
   } else {
     if (salaryArrived) ensureSalary();
     // Paid payments are written as real records (so the month shows them), then the balance is set to what the person typed.

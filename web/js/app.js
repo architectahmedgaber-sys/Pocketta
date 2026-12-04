@@ -234,13 +234,12 @@ function freshStartPage() {
   if (f.stage === 1) {
     return topbar('Start over') + `<main class="page form">` +
       card(`<b>Done ✓</b><div class="small">A backup was saved before deleting.</div>`) +
-      (o.txns ? card(label('How much money do you have now?') +
-        `<label class="field"><span>Your real balance</span><div class="input-wrap"><input id="fresh-bal" inputmode="decimal" autocomplete="off"><span class="suffix">${esc(cur)}</span></div></label>
-        <label class="check"><input type="checkbox" id="fresh-sal" checked><span><b>This month's salary has already arrived</b><div class="small">Its amount is inside this balance. Leave it unticked if it is still coming: it is then counted as expected.</div></span></label>
+      (o.txns ? card(label('Money left from last month') +
+        `<label class="field"><span>Left from last month (0 if nothing)</span><div class="input-wrap"><input id="fresh-bal" inputmode="decimal" autocomplete="off" value="0"><span class="suffix">${esc(cur)}</span></div></label>
+        <label class="check"><input type="checkbox" id="fresh-sal" checked><span><b>This month's salary has already arrived</b><div class="small">It is added on top of what was left. Leave it unticked if it is still coming: it is then counted as expected.</div></span></label>
         ${label("This month's installments and bills")}
-        <label class="check"><input type="radio" name="fresh-paid" value="0" checked><span><b>Not paid yet</b><div class="small">They come off what is left.</div></span></label>
-        <label class="check"><input type="radio" name="fresh-paid" value="1"><span><b>Paid, and my balance is what I hold now</b><div class="small">Nothing more comes off.</div></span></label>
-        <label class="check"><input type="radio" name="fresh-paid" value="2"><span><b>Paid, and my balance is from before the salary and the payments</b><div class="small">The salary is added and the payments come off it.</div></span></label>
+        <label class="check"><input type="radio" name="fresh-paid" value="2" checked><span><b>Paid</b><div class="small">They show in the month as paid, once, and come off the money.</div></span></label>
+        <label class="check"><input type="radio" name="fresh-paid" value="0"><span><b>Not paid yet</b><div class="small">They come off what is left.</div></span></label>
         <button class="btn filled" data-act="fresh-bal-save">Save my balance</button>`) : '') +
       `<div class="row-flex"><button class="btn tonal" data-act="fresh-undo">Undo everything</button><button class="btn text" data-act="back">${o.txns ? 'Later' : 'Close'}</button></div></main>`;
   }

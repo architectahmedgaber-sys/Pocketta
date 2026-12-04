@@ -310,7 +310,7 @@ class Repo private constructor(private val app: Context) {
         val cStart = cycle.start.toEpochDay(); val cNext = cycle.nextStart.toEpochDay()
         // Starting money typed in an earlier run is replaced, never added to. Unless the balance is "from before the month", nothing is carried over from last month.
         dao.allTxns().filter { it.source == Source.OPENING }.forEach { dao.deleteTxn(it) }
-        if (paidMode != FreshStart.PAID_FROM_START) dao.wallets().forEach { if (it.opening != 0.0) dao.updateWallet(it.copy(opening = 0.0)) }
+        if (paidMode == FreshStart.PAID_NOW) dao.wallets().forEach { if (it.opening != 0.0) dao.updateWallet(it.copy(opening = 0.0)) }
         val replayInst = HashMap<Long, Int>(); val replayCircle = HashMap<Long, Int>(); val replayBill = ArrayList<Long>()
         val origInst = HashMap<Long, Int>(); val origCircle = HashMap<Long, Int>(); val origBill = HashMap<Long, Long>()
         suspend fun cycleRecords(source: String, id: Long) = dao.allTxns().filter { it.type == TxType.EXPENSE && it.source == source && it.sourceId == id && it.epochDay in cStart until cNext }
@@ -349,7 +349,7 @@ class Repo private constructor(private val app: Context) {
         }
         val salaryCat = categoryNamed("Salary", TxType.INCOME)
         val mineIncome = dao.allTxns().filter { it.type == TxType.INCOME && it.epochDay in cStart until cNext }
-        if (paidMode == FreshStart.PAID_FROM_START) {
+        if (paidMode != FreshStart.PAID_NOW) {
             // The balance is the money before this month's salary: take the salary record out first, it is added back below.
             mineIncome.filter { it.source == Source.SALARY || (salaryCat != null && it.categoryId == salaryCat && it.source == Source.NONE) }.forEach { dao.deleteTxn(it) }
         } else if (salaryArrived) {
@@ -397,11 +397,11 @@ class Repo private constructor(private val app: Context) {
             return id
         }
         val wid: Long
-        if (paidMode == FreshStart.PAID_FROM_START) {
-            // Opening balance first, then salary and payments on top.
+        if (paidMode != FreshStart.PAID_NOW) {
+            // Left from last month first (editable, 0 by default), then salary and payments on top.
             wid = setOpening()
             if (salaryArrived) ensureSalary()
-            replay()
+            if (paidMode == FreshStart.PAID_FROM_START) replay()
         } else {
             if (salaryArrived) ensureSalary()
             // Paid payments are written as real records (so the month shows them), then the balance is set to what the person typed.

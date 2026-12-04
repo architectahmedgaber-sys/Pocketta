@@ -47,5 +47,10 @@ object ArabicWords143 {
         "Nothing more comes off." to "مفيش خصم تاني.",
         "Paid, and my balance is from before the salary and the payments" to "اتدفعت، ورصيدي من قبل المرتب والدفع",
         "The salary is added and the payments come off it." to "بيتضاف المرتب وبتتخصم الدفعات منه.",
+        "Money left from last month" to "المتبقي من الشهر اللي فات",
+        "Left from last month (0 if nothing)" to "المتبقي من الشهر اللي فات (0 لو مفيش)",
+        "Paid" to "اتدفعت",
+        "They show in the month as paid, once, and come off the money." to "بتظهر في الشهر مدفوعة مرة واحدة وبتتخصم من الفلوس.",
+        "It is added on top of what was left. Leave it unticked if it is still coming: it is then counted as expected." to "بتتضاف فوق المتبقي. سيبه من غير علامة لو لسه جاي: وقتها بيتحسب كمتوقع.",
     )
 }

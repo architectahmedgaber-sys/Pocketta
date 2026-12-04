@@ -1,5 +1,9 @@
 // Generated from the Android app's Arabic words (ArabicWords.kt). Extra web-only words are in i18n.js.
 export const DICT = {
+"Money left from last month": "المتبقي من الشهر اللي فات",
+"Left from last month (0 if nothing)": "المتبقي من الشهر اللي فات (0 لو مفيش)",
+"They show in the month as paid, once, and come off the money.": "بتظهر في الشهر مدفوعة مرة واحدة وبتتخصم من الفلوس.",
+"It is added on top of what was left. Leave it unticked if it is still coming: it is then counted as expected.": "بتتضاف فوق المتبقي. سيبه من غير علامة لو لسه جاي: وقتها بيتحسب كمتوقع.",
 "This month's installments and bills": "أقساط وفواتير الشهر ده",
 "Not paid yet": "لسه ما اتدفعتش",
 "They come off what is left.": "بتتخصم من اللي معاك.",
