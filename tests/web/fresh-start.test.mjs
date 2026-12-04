@@ -75,7 +75,7 @@ R.finishFreshStart(0, false, 1);
 R.saveTxn({ type: 'INCOME', amount: 10000, currency: 'EGP', rate: 1, epochDay: today, note: 'مرتب', categoryId: R.categoryNamed('Salary', 'INCOME') });
 R.data.installments[0].firstDue = C.cycleFor(today, 1).start; R.data.installments[0].paid = 1;
 R.finishFreshStart(6000, true, 0);
-assert.equal(R.data.txns.filter((t) => t.type === 'INCOME').length, 1, 'salary not doubled');
+assert.equal(R.data.txns.filter((t) => t.type === 'INCOME' && t.source !== 'OPENING').length, 1, 'salary not doubled');
 assert.equal(R.data.installments[0].paid, 0);
 const hh = R.home();
 assert.ok(Math.abs(hh.budget.left - (16000 - hh.budget.committed)) < 1, 'available = 16000 - commitments: ' + hh.budget.left);

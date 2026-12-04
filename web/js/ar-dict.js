@@ -1,5 +1,8 @@
 // Generated from the Android app's Arabic words (ArabicWords.kt). Extra web-only words are in i18n.js.
 export const DICT = {
+"Money you have this month": "الفلوس اللي معاك الشهر ده",
+"Money you have now, before salary (0 if nothing)": "الفلوس اللي معاك دلوقتي قبل المرتب (0 لو مفيش)",
+"It is added on top of this money.": "بتتضاف فوق الفلوس دي.",
 "Money left from last month": "المتبقي من الشهر اللي فات",
 "Left from last month (0 if nothing)": "المتبقي من الشهر اللي فات (0 لو مفيش)",
 "They show in the month as paid, once, and come off the money.": "بتظهر في الشهر مدفوعة مرة واحدة وبتتخصم من الفلوس.",

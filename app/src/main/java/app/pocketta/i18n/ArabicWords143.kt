@@ -52,5 +52,8 @@ object ArabicWords143 {
         "Paid" to "اتدفعت",
         "They show in the month as paid, once, and come off the money." to "بتظهر في الشهر مدفوعة مرة واحدة وبتتخصم من الفلوس.",
         "It is added on top of what was left. Leave it unticked if it is still coming: it is then counted as expected." to "بتتضاف فوق المتبقي. سيبه من غير علامة لو لسه جاي: وقتها بيتحسب كمتوقع.",
+        "Money you have this month" to "الفلوس اللي معاك الشهر ده",
+        "Money you have now, before salary (0 if nothing)" to "الفلوس اللي معاك دلوقتي قبل المرتب (0 لو مفيش)",
+        "It is added on top of this money." to "بتتضاف فوق الفلوس دي.",
     )
 }

@@ -49,7 +49,7 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
     var confirm by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var stage by remember { mutableIntStateOf(0) }
-    var balance by remember { mutableStateOf("0") }
+    var balance by remember { mutableStateOf("") }
     var salaryArrived by remember { mutableStateOf(true) }
     var paidMode by remember { mutableIntStateOf(FreshStart.PAID_FROM_START) }
     var full by remember { mutableIntStateOf(0) }
@@ -94,9 +94,9 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 }
                 if (o.txns) {
                     SectionCard {
-                        Label("Money left from last month")
-                        NumberField("Left from last month (0 if nothing)", balance, { balance = it }, suffix = prefs.baseCurrency)
-                        Pick2("This month's salary has already arrived", "It is added on top of what was left. Leave it unticked if it is still coming: it is then counted as expected.", salaryArrived) { salaryArrived = it }
+                        Label("Money you have this month")
+                        NumberField("Money you have now, before salary (0 if nothing)", balance, { balance = it }, suffix = prefs.baseCurrency)
+                        Pick2("This month's salary has already arrived", "It is added on top of this money. Leave it unticked if it is still coming: it is then counted as expected.", salaryArrived) { salaryArrived = it }
                         Label("This month's installments and bills")
                         Radio("Paid", "They show in the month as paid, once, and come off the money.", paidMode == FreshStart.PAID_FROM_START) { paidMode = FreshStart.PAID_FROM_START }
                         Radio("Not paid yet", "They come off what is left.", paidMode == FreshStart.UNPAID) { paidMode = FreshStart.UNPAID }

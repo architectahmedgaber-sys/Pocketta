@@ -234,9 +234,9 @@ function freshStartPage() {
   if (f.stage === 1) {
     return topbar('Start over') + `<main class="page form">` +
       card(`<b>Done ✓</b><div class="small">A backup was saved before deleting.</div>`) +
-      (o.txns ? card(label('Money left from last month') +
-        `<label class="field"><span>Left from last month (0 if nothing)</span><div class="input-wrap"><input id="fresh-bal" inputmode="decimal" autocomplete="off" value="0"><span class="suffix">${esc(cur)}</span></div></label>
-        <label class="check"><input type="checkbox" id="fresh-sal" checked><span><b>This month's salary has already arrived</b><div class="small">It is added on top of what was left. Leave it unticked if it is still coming: it is then counted as expected.</div></span></label>
+      (o.txns ? card(label('Money you have this month') +
+        `<label class="field"><span>Money you have now, before salary (0 if nothing)</span><div class="input-wrap"><input id="fresh-bal" inputmode="decimal" autocomplete="off"><span class="suffix">${esc(cur)}</span></div></label>
+        <label class="check"><input type="checkbox" id="fresh-sal" checked><span><b>This month's salary has already arrived</b><div class="small">It is added on top of this money. Leave it unticked if it is still coming: it is then counted as expected.</div></span></label>
         ${label("This month's installments and bills")}
         <label class="check"><input type="radio" name="fresh-paid" value="2" checked><span><b>Paid</b><div class="small">They show in the month as paid, once, and come off the money.</div></span></label>
         <label class="check"><input type="radio" name="fresh-paid" value="0"><span><b>Not paid yet</b><div class="small">They come off what is left.</div></span></label>

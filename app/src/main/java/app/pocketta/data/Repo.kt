@@ -398,8 +398,8 @@ class Repo private constructor(private val app: Context) {
         }
         val wid: Long
         if (paidMode != FreshStart.PAID_NOW) {
-            // Left from last month first (editable, 0 by default), then salary and payments on top.
-            wid = setOpening()
+            // The typed money is this month's money (never "left from last month"), then salary and payments on top.
+            wid = setStartingMoney()
             if (salaryArrived) ensureSalary()
             if (paidMode == FreshStart.PAID_FROM_START) replay()
         } else {

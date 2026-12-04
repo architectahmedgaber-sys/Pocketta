@@ -304,8 +304,10 @@ export function finishFreshStart(balance, salaryArrived, paidMode) {
     if (drop.size) data.txns = data.txns.filter((t) => !drop.has(t));
   }
   if (paidMode !== FRESH_PAID_NOW) {
-    // Left from last month first (editable, 0 by default), then salary and payments on top.
-    setOpening();
+    // The typed money is this month's money (never "left from last month"), then salary and payments on top.
+    { const delta = balance - walletBalance(wid);
+      if (delta > 0.005) data.txns.push(txn({ type: 'INCOME', amount: delta, currency: S().baseCurrency, rate: 1, walletId: wid, note: 'Starting balance', epochDay: cycle.start, source: 'OPENING' }));
+      else setOpening(); }
     if (salaryArrived) ensureSalary();
     if (paidMode === FRESH_PAID_FROM_START) replayAll();
   } else {
