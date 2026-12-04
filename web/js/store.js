@@ -247,7 +247,14 @@ export function finishFreshStart(balance, salaryArrived, paidThisMonth) {
       if (prev >= cycle.start && prev < cycle.nextStart) b.nextDue = prev;
     }
   }
-  if (salaryArrived) { S().salaryHeld = 0; ensureSalary(); }
+  if (salaryArrived) {
+    S().salaryHeld = 0;
+    // A salary the person already typed in by hand this month counts as the salary record, so it is never added twice.
+    const mine = data.txns.filter((t) => t.type === 'INCOME' && cycle.contains(t.epochDay));
+    const cat = categoryNamed('Salary', 'INCOME');
+    if (!mine.some((t) => t.source === 'SALARY')) { const t = mine.find((x) => cat != null && x.categoryId === cat && !x.source); if (t) t.source = 'SALARY'; }
+    ensureSalary();
+  }
   else { S().salaryHeld = cycle.start; data.txns = data.txns.filter((t) => !(t.source === 'SALARY' && cycle.contains(t.epochDay))); }
   const wid = defaultWallet(), w = byId(data.wallets, wid);
   const delta = balance - walletBalance(wid);

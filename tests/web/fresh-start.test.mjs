@@ -68,3 +68,16 @@ assert.equal(R.S().salary, 0);
 assert.ok(R.restoreFreshBackup());
 assert.equal(R.data.installments.length, 1); assert.equal(R.data.wallets[0].opening, 777);
 console.log('fresh-start ok');
+
+// Ahmed typed 0 as balance and then his salary by hand: fixing the month must not add the salary a second time.
+R.freshStart({ ...R.FRESH_USUAL });
+R.finishFreshStart(0, false, true);
+R.saveTxn({ type: 'INCOME', amount: 10000, currency: 'EGP', rate: 1, epochDay: today, note: 'مرتب', categoryId: R.categoryNamed('Salary', 'INCOME') });
+R.data.installments[0].firstDue = C.cycleFor(today, 1).start; R.data.installments[0].paid = 1;
+R.finishFreshStart(6000, true, false);
+assert.equal(R.data.txns.filter((t) => t.type === 'INCOME').length, 1, 'salary not doubled');
+assert.equal(R.data.installments[0].paid, 0);
+const hh = R.home();
+assert.ok(Math.abs(hh.budget.left - (6000 - hh.budget.committed)) < 1, 'available = 6000 - commitments: ' + hh.budget.left);
+assert.ok(Math.abs(Object.values(R.balances()).reduce((a, v) => a + v, 0) - 6000) < 0.011);
+console.log('fresh-start 2 ok');

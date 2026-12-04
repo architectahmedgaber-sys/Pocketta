@@ -251,6 +251,7 @@ function freshStartPage() {
     card(row(R_('salary')) + row(R_('notes'))) +
     `<div class="small">Categories, tags, your AI key and the look you chose always stay. A backup is saved automatically first, and you can undo right after.</div>
     <button class="btn filled danger" data-act="fresh-go" ${Object.values(o).some(Boolean) ? '' : 'disabled'}>Start over with these choices</button>
+    <button class="btn tonal" data-act="fresh-fix">I already started over: fix this month's balance, salary and payments</button>
     <button class="btn text danger" data-act="fresh-full">Delete absolutely everything instead</button></main>`;
 }
 
@@ -3647,6 +3648,7 @@ const actions = {
   'fresh-undo': () => confirmSheet('Undo?', 'Everything goes back to how it was before you started over.', 'Undo', () => {
     if (R.restoreFreshBackup()) { ui.fresh = null; ui.stack = [{ r: 'home' }]; render(); toast('Everything is back'); } else toast('No backup found');
   }),
+  'fresh-fix': () => { ui.fresh.o.txns = true; ui.fresh.stage = 1; render(); },
   'fresh-full': () => fullReset(),
   start: () => {
     const root = $('#onb');

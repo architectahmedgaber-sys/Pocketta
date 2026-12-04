@@ -84,6 +84,7 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                     enabled = o.anything && !busy, onClick = { confirm = true }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) { Text("Start over with these choices") }
+                OutlinedButton(onClick = { o = o.copy(txns = true); stage = 1 }, modifier = Modifier.fillMaxWidth()) { Text("I already started over: fix this month's balance, salary and payments") }
                 TextButton(onClick = { full = 1 }) { Text("Delete absolutely everything instead", color = MaterialTheme.colorScheme.error) }
             } else {
                 SectionCard(container = MaterialTheme.colorScheme.secondaryContainer) {

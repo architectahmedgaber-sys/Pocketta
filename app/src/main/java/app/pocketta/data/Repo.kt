@@ -322,6 +322,10 @@ class Repo private constructor(private val app: Context) {
         }
         if (salaryArrived) {
             dao.put(SettingRow("salaryHeld", "0"))
+            // A salary the person already typed in by hand this month counts as the salary record, so it is never added twice.
+            val salaryCat = categoryNamed("Salary", TxType.INCOME)
+            val mine = dao.allTxns().filter { it.type == TxType.INCOME && it.epochDay in cStart until cNext }
+            if (mine.none { it.source == Source.SALARY }) mine.firstOrNull { salaryCat != null && it.categoryId == salaryCat && it.source == Source.NONE }?.let { dao.updateTxn(it.copy(source = Source.SALARY)) }
             ensureSalary()
         } else {
             dao.put(SettingRow("salaryHeld", cStart.toString()))

@@ -1,5 +1,6 @@
 // Generated from the Android app's Arabic words (ArabicWords.kt). Extra web-only words are in i18n.js.
 export const DICT = {
+"I already started over: fix this month's balance, salary and payments": "أنا بدأت من الأول قبل كده: صلّح رصيد الشهر ده والمرتب والدفعات",
 "This month's salary has already arrived": "مرتب الشهر ده نزل فعلًا",
 "Its amount is inside this balance. Leave it unticked if it is still coming: it is then counted as expected.": "مبلغه داخل في الرصيد ده. سيبه من غير علامة لو لسه جاي: وقتها بيتحسب كمتوقع.",
 "This month's installments and bills are already paid": "أقساط وفواتير الشهر ده اتدفعت فعلًا",
