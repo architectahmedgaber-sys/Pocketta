@@ -65,5 +65,6 @@ object ArabicWords143 {
         "The categories stay, only their monthly limits go" to "الأقسام بتفضل، والحدود الشهرية بس هي اللي بتتمسح",
         "Saved history" to "السجل المحفوظ",
         "Wealth history and saved prices" to "سجل الثروة والأسعار المحفوظة",
+        "Check my numbers first (deletes nothing)" to "افحص أرقامي الأول (من غير ما يمسح حاجة)",
     )
 }

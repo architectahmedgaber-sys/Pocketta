@@ -86,6 +86,7 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                     "Categories, tags, your AI key and the look you chose always stay. A backup is saved automatically first, and you can undo right after.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                OutlinedButton(onClick = { nav.open(Route.Explain(0)) }, modifier = Modifier.fillMaxWidth()) { Text("Check my numbers first (deletes nothing)") }
                 Button(
                     enabled = o.anything && !busy, onClick = { confirm = true }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),

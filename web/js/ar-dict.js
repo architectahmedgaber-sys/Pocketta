@@ -1,5 +1,6 @@
 // Generated from the Android app's Arabic words (ArabicWords.kt). Extra web-only words are in i18n.js.
 export const DICT = {
+"Check my numbers first (deletes nothing)": "افحص أرقامي الأول (من غير ما يمسح حاجة)",
 "Goals": "الأهداف",
 "Piggy bank": "الحصالة",
 "What you bought and saved": "اللي اشتريته وحوشته",

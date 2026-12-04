@@ -257,6 +257,7 @@ function freshStartPage() {
     card(label('Commitments') + row(R_('installments')) + row(R_('bills')) + row(R_('circles')) + row(R_('loans'))) +
     card(row(R_('salary')) + row(R_('notes'))) +
     `<div class="small">Categories, tags, your AI key and the look you chose always stay. A backup is saved automatically first, and you can undo right after.</div>
+    <button class="btn tonal" data-act="open" data-r="explainPage">Check my numbers first (deletes nothing)</button>
     <button class="btn filled danger" data-act="fresh-go" ${Object.values(o).some(Boolean) ? '' : 'disabled'}>Start over with these choices</button>
     <button class="btn tonal" data-act="fresh-fix">I already started over: fix this month's balance, salary and payments</button>
     <button class="btn text danger" data-act="fresh-full">Delete absolutely everything instead</button></main>`;
