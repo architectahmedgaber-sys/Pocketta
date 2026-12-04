@@ -233,7 +233,7 @@ export const FRESH_UNPAID = 0, FRESH_PAID_NOW = 1, FRESH_PAID_FROM_START = 2;
 /**
  * After a fresh start: what is true right now. `paidMode` says what the typed `balance` means for this month's payments:
  * FRESH_UNPAID they are not paid yet (they go back to unpaid and come off Available);
- * FRESH_PAID_NOW they are paid and the balance is what is in hand now (nothing more comes off);
+ * FRESH_PAID_NOW they are paid and the balance is what is in hand now (they show in the month as paid, nothing more comes off);
  * FRESH_PAID_FROM_START they are paid but the balance is the money before the month's salary and payments: the salary is added
  * and the payments are written back as real records, so they come off it.
  * Salary not arrived: no salary record, it stays "still coming" (counted once).
@@ -241,7 +241,7 @@ export const FRESH_UNPAID = 0, FRESH_PAID_NOW = 1, FRESH_PAID_FROM_START = 2;
 export function finishFreshStart(balance, salaryArrived, paidMode) {
   const today = C.todayEpoch(), cycle = C.cycleFor(today, S().cycleStart);
   const replay = { inst: new Map(), circle: new Map(), bills: [] };
-  if (paidMode !== FRESH_PAID_NOW) {
+  {
     const back = (x, amount, total, map) => { const was = x.paid; while (x.paid > 0 && C.plan(amount, total, x.paid, x.firstDue).dueOf(x.paid - 1) >= cycle.start) x.paid--; if (x.paid !== was) map.set(x.id, was - x.paid); };
     for (const i of data.installments) back(i, i.amount, i.total, replay.inst);
     for (const c of data.circles) back(c, c.share, c.months, replay.circle);
@@ -269,14 +269,19 @@ export function finishFreshStart(balance, salaryArrived, paidMode) {
   S().salaryHeld = salaryArrived ? 0 : cycle.start;
   const wid = defaultWallet(), w = byId(data.wallets, wid);
   const setOpening = () => { const delta = balance - walletBalance(wid); if (!X.reconMatched(delta)) w.opening += delta / rateOf(w.currency); };
-  if (paidMode === FRESH_PAID_FROM_START) {
-    setOpening();
-    if (salaryArrived) ensureSalary();
+  const replayAll = () => {
     for (const i of data.installments.slice()) for (let k = replay.inst.get(i.id) || 0; k > 0; k--) payInstallment(byId(data.installments, i.id));
     for (const c of data.circles.slice()) for (let k = replay.circle.get(c.id) || 0; k > 0; k--) payCircle(byId(data.circles, c.id));
     for (const id of replay.bills) { const b = byId(data.bills, id); if (b) payBill(b, null, b.nextDue); }
+  };
+  if (paidMode === FRESH_PAID_FROM_START) {
+    setOpening();
+    if (salaryArrived) ensureSalary();
+    replayAll();
   } else {
     if (salaryArrived) ensureSalary();
+    // Paid payments are written as real records (so the month shows them), then the balance is set to what the person typed.
+    if (paidMode === FRESH_PAID_NOW) replayAll();
     setOpening();
   }
   logReconcile({ day: today, walletId: wid, kind: 'MATCH', amount: 0, note: 'Starting balance after a fresh start' });

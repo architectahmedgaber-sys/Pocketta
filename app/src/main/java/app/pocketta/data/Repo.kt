@@ -298,7 +298,7 @@ class Repo private constructor(private val app: Context) {
     /**
      * After a fresh start: what is true right now. [paidMode] says what the typed [balance] means for this month's payments:
      * [FreshStart.UNPAID] they are not paid yet (they go back to unpaid and come off Available),
-     * [FreshStart.PAID_NOW] they are paid and the balance is what is in hand now (nothing more comes off),
+     * [FreshStart.PAID_NOW] they are paid and the balance is what is in hand now (they show in the month as paid, nothing more comes off),
      * [FreshStart.PAID_FROM_START] they are paid but the balance is the money before the month's salary and payments: salary is added
      * and the payments are written back as real records, so they come off it.
      * Salary not arrived: no salary record, it stays "still coming" (counted once).
@@ -309,7 +309,7 @@ class Repo private constructor(private val app: Context) {
         val cycle = CycleMath.cycleFor(today, p.cycleStart)
         val cStart = cycle.start.toEpochDay(); val cNext = cycle.nextStart.toEpochDay()
         val replayInst = HashMap<Long, Int>(); val replayCircle = HashMap<Long, Int>(); val replayBill = ArrayList<Long>()
-        if (paidMode != FreshStart.PAID_NOW) {
+        run {
             for (i in dao.installments()) {
                 val n = FreshStart.unpaidThisMonth(i.paid, cycle.start) { InstallmentPlan(i.amount, i.total, i.paid, LocalDate.ofEpochDay(i.firstDue)).dueOf(it) }
                 if (n != i.paid) { dao.updateInstallment(i.copy(paid = n)); replayInst[i.id] = i.paid - n }
@@ -340,23 +340,30 @@ class Repo private constructor(private val app: Context) {
             mineIncome.filter { it.source == Source.SALARY }.forEach { dao.deleteTxn(it) }
         }
         dao.put(SettingRow("salaryHeld", if (salaryArrived) "0" else cStart.toString()))
-        if (paidMode == FreshStart.PAID_FROM_START) {
-            // Opening balance first, then salary and payments on top.
-            val p2 = prefs(); val id = defaultWallet(p2); val w = dao.wallets().first { it.id == id }
-            val delta = balance - walletBalance(id)
-            if (!Reconcile.isMatched(delta)) dao.updateWallet(w.copy(opening = w.opening + delta / p2.rateOf(w.currency)))
-            if (salaryArrived) ensureSalary()
+        suspend fun replay() {
             for (i in dao.installments()) repeat(replayInst[i.id] ?: 0) { payInstallment(dao.installments().first { x -> x.id == i.id }) }
             for (c in dao.circles()) repeat(replayCircle[c.id] ?: 0) { payCircle(dao.circles().first { x -> x.id == c.id }) }
             for (id2 in replayBill) dao.bills().firstOrNull { it.id == id2 }?.let { payBill(it, day = LocalDate.ofEpochDay(it.nextDue)) }
-            logReconcile(ReconcileEntry(today.toEpochDay(), id, Reconcile.MATCH, 0.0, "Starting balance after a fresh start"))
-        } else {
-            if (salaryArrived) ensureSalary()
+        }
+        suspend fun setOpening(): Long {
             val p2 = prefs(); val id = defaultWallet(p2); val w = dao.wallets().first { it.id == id }
             val delta = balance - walletBalance(id)
             if (!Reconcile.isMatched(delta)) dao.updateWallet(w.copy(opening = w.opening + delta / p2.rateOf(w.currency)))
-            logReconcile(ReconcileEntry(today.toEpochDay(), id, Reconcile.MATCH, 0.0, "Starting balance after a fresh start"))
+            return id
         }
+        val wid: Long
+        if (paidMode == FreshStart.PAID_FROM_START) {
+            // Opening balance first, then salary and payments on top.
+            wid = setOpening()
+            if (salaryArrived) ensureSalary()
+            replay()
+        } else {
+            if (salaryArrived) ensureSalary()
+            // Paid payments are written as real records (so the month shows them), then the balance is set to what the person typed.
+            if (paidMode == FreshStart.PAID_NOW) replay()
+            wid = setOpening()
+        }
+        logReconcile(ReconcileEntry(today.toEpochDay(), wid, Reconcile.MATCH, 0.0, "Starting balance after a fresh start"))
         changed()
     }
 

@@ -111,6 +111,8 @@ console.log('fresh-start 3 ok');
   R.data.txns = []; R.data.installments[0].paid = 3;
   R.finishFreshStart(6000, true, R.FRESH_PAID_NOW);
   assert.equal(total(), 6000); assert.equal(R.data.installments[0].paid, 3);
+  assert.equal(R.data.txns.filter((t) => t.source === 'INSTALLMENT').length, 1, 'the paid payment shows in the month');
+  const g = R.home(); assert.equal(Math.round(g.budget.left), 6000, 'nothing more comes off');
   // Not paid yet: 6000 in hand, the installment comes off as a commitment.
   R.finishFreshStart(6000, true, R.FRESH_UNPAID);
   assert.equal(total(), 6000); assert.equal(R.data.installments[0].paid, 2);
