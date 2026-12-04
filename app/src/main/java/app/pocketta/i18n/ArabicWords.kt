@@ -1115,5 +1115,5 @@ object ArabicWords {
         "Taken from your account, not from this month's budget" to "اتخصمت من حسابك، مش من ميزانية الشهر ده",
         "In the budget, not in your account yet" to "في الميزانية، مش في حسابك لسه",
         "Still in your account, already taken from the budget" to "لسه في حسابك، واتخصمت من الميزانية",
-    ) + ArabicWords134.words + ArabicWords135.words + ArabicWords137.words
+    ) + ArabicWords134.words + ArabicWords135.words + ArabicWords137.words + ArabicWords143.words
 }

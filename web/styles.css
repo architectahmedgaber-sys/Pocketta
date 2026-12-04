@@ -561,3 +561,5 @@ details.line > summary::-webkit-details-marker { display: none; }
 .glance-hero, .glance-end { margin-top: 10px; padding: 12px 14px; border-radius: 16px; }
 .glance-hero { background: var(--surface-variant, rgba(127,127,127,.12)); cursor: pointer; }
 .glance-end { border: 1px solid var(--outline-v, rgba(127,127,127,.3)); }
+.danger-t { color: var(--error); }
+.btn.filled.danger { background: var(--error); color: #fff; }

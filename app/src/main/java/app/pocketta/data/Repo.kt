@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import androidx.room.withTransaction
 import app.pocketta.core.Budget
+import app.pocketta.core.FreshStart
 import app.pocketta.core.Reconcile
 import app.pocketta.core.Unusual
 import app.pocketta.core.Recurring
@@ -261,6 +262,48 @@ class Repo private constructor(private val app: Context) {
         }
         Money.setCurrency("EGP")
         ensureSeeded()
+        changed()
+    }
+
+    /**
+     * 1.43 "Start over" with choices ([o]: true = wipe). Categories and wallets stay (bills and installments point at them).
+     * With the money records wiped, the starting balance goes back to zero until the person types the real one ([setStartingBalance]).
+     */
+    suspend fun freshStart(o: FreshStart.Options) = withContext(Dispatchers.IO) {
+        db.withTransaction {
+            val raw = db.openHelper.writableDatabase
+            if (o.txns) { raw.execSQL("DELETE FROM txns"); raw.execSQL("UPDATE wallets SET opening = 0") }
+            if (o.installments) raw.execSQL("DELETE FROM installments")
+            if (o.bills) raw.execSQL("DELETE FROM bills")
+            if (o.circles) raw.execSQL("DELETE FROM circles")
+            if (o.loans) { raw.execSQL("DELETE FROM loan_installments"); raw.execSQL("DELETE FROM loans") }
+            val keys = FreshStart.settingKeys(o)
+            if (keys.isNotEmpty()) raw.execSQL("DELETE FROM settings WHERE key IN (" + keys.joinToString(",") { "'$it'" } + ")")
+        }
+        ensureSeeded()
+        if (o.salary.not()) ensureSalary()
+        changed()
+    }
+
+    /** A copy of the whole database in the app's own folder, taken before a fresh start. Only the newest three are kept. */
+    suspend fun safetyCopy(): File = withContext(Dispatchers.IO) {
+        val dir = File(app.filesDir, "backups").also { it.mkdirs() }
+        val f = File(dir, "before-fresh-start-${System.currentTimeMillis()}.db")
+        exportTo(Uri.fromFile(f))
+        dir.listFiles { x -> x.name.startsWith("before-fresh-start-") }?.sortedByDescending { it.name }?.drop(3)?.forEach { it.delete() }
+        f
+    }
+
+    fun latestSafetyCopy(): File? = File(app.filesDir, "backups").listFiles { x -> x.name.startsWith("before-fresh-start-") }?.maxByOrNull { it.name }
+
+    /** After a fresh start: the real money now. Moves the starting balance (not spending, not income) and writes a match in the log. */
+    suspend fun setStartingBalance(actual: Double) = withContext(Dispatchers.IO) {
+        val p = prefs()
+        val id = defaultWallet(p)
+        val w = dao.wallets().first { it.id == id }
+        val delta = actual - walletBalance(id)
+        if (!Reconcile.isMatched(delta)) dao.updateWallet(w.copy(opening = w.opening + delta / p.rateOf(w.currency)))
+        logReconcile(ReconcileEntry(LocalDate.now().toEpochDay(), id, Reconcile.MATCH, 0.0, "Starting balance after a fresh start"))
         changed()
     }
 

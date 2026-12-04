@@ -176,8 +176,8 @@ function sheet({ title, body, saveLabel = 'Save', onSave, onDelete, deleteLabel 
   });
   return { el, close };
 }
-/** Start over: two steps. Step one lists what goes (and offers a backup), step two asks to type a word. */
-function resetAll() {
+/** Delete absolutely everything: two steps. Step one lists what goes (and offers a backup), step two asks to type a word. */
+function fullReset() {
   const ar = R.S().lang === 'AR';
   const word = ar ? 'امسح' : 'DELETE';
   const synced = Sync.signedIn();
@@ -215,6 +215,44 @@ function confirmSheet(title, text, yes, onYes) {
   sheet({ title, body: `<p>${esc(text)}</p>`, saveLabel: yes, onSave: () => { onYes(); } });
 }
 
+// ---------- 1.43: Start over with choices ----------
+
+const FRESH_ROWS = [
+  ['txns', 'Spending and income', 'Spending, income and old balances', 'Every record, the starting balance, corrections and month-end notes'],
+  ['goals', 'Goals and piggy bank', 'Goals, piggy bank, gold and reserved money', ''],
+  ['installments', 'Installments', 'Installments', 'Kept with how many you have paid'],
+  ['bills', 'Bills', 'Bills and subscriptions', ''],
+  ['circles', "Gam'eya", "Gam'eya", ''],
+  ['loans', 'Loans', 'Loans', 'Lent and borrowed money with its repayments'],
+  ['salary', 'Salary setup', 'Salary and living cost setup', 'Salary, raises, savings per month, living cost'],
+  ['notes', 'Miqrish notes', 'Miqrish notes and chat', ''],
+];
+function freshStartPage() {
+  if (!ui.fresh) ui.fresh = { o: { ...R.FRESH_USUAL }, stage: 0 };
+  const f = ui.fresh, o = f.o;
+  const cur = base();
+  if (f.stage === 1) {
+    return topbar('Start over') + `<main class="page form">` +
+      card(`<b>Done ✓</b><div class="small">A backup was saved before deleting.</div>`) +
+      (o.txns ? card(label('How much money do you have now?') +
+        `<label class="field"><span>Your real balance</span><div class="input-wrap"><input id="fresh-bal" inputmode="decimal" autocomplete="off"><span class="suffix">${esc(cur)}</span></div></label>
+        <div class="small">Counted from today. Installments you already paid this month stay paid.</div>
+        <button class="btn filled" data-act="fresh-bal-save">Save my balance</button>`) : '') +
+      `<div class="row-flex"><button class="btn tonal" data-act="fresh-undo">Undo everything</button><button class="btn text" data-act="back">${o.txns ? 'Later' : 'Close'}</button></div></main>`;
+  }
+  const row = ([k, , title, sub]) => `<label class="check"><input type="checkbox" data-act="fresh-tick" data-k="${k}" ${o[k] ? 'checked' : ''}>
+    <span><b>${esc(title)}</b><div class="small ${o[k] ? 'danger-t' : ''}">${o[k] ? 'Will be deleted' : 'Stays'}${sub ? ' · ' + esc(sub) : ''}</div></span></label>`;
+  const R_ = (k) => FRESH_ROWS.find((r) => r[0] === k);
+  return topbar('Start over') + `<main class="page form">
+    <p>Tick what you want deleted. Whatever you leave unticked stays exactly as it is.</p>` +
+    card(row(R_('txns')) + row(R_('goals'))) +
+    card(label('Commitments') + row(R_('installments')) + row(R_('bills')) + row(R_('circles')) + row(R_('loans'))) +
+    card(row(R_('salary')) + row(R_('notes'))) +
+    `<div class="small">Categories, tags, your AI key and the look you chose always stay. A backup is saved automatically first, and you can undo right after.</div>
+    <button class="btn filled danger" data-act="fresh-go" ${Object.values(o).some(Boolean) ? '' : 'disabled'}>Start over with these choices</button>
+    <button class="btn text danger" data-act="fresh-full">Delete absolutely everything instead</button></main>`;
+}
+
 // ---------- Render ----------
 
 function render() {
@@ -222,7 +260,7 @@ function render() {
   if (ui.locked) { app.innerHTML = lockScreen(); $('#pin')?.focus(); return; }
   if (!R.S().onboarded) { app.innerHTML = onboarding(); return; }
   const c = cur();
-  const pages = { home, spend, commit, more, add, income, tagsPage, tagDetail, catMonth, categories, currencyPage, settings, plan, layers: layersPage, trajectoryPage, reconcilePage, wealthPage, explainPage, piggyPage, goalsPage, monthPlanPage, reportPage, searchPage, assistant: assistantPage };
+  const pages = { freshStart: freshStartPage, home, spend, commit, more, add, income, tagsPage, tagDetail, catMonth, categories, currencyPage, settings, plan, layers: layersPage, trajectoryPage, reconcilePage, wealthPage, explainPage, piggyPage, goalsPage, monthPlanPage, reportPage, searchPage, assistant: assistantPage };
   const page = pages[c.r === 'currencies' ? 'currencyPage' : c.r] || home;
   if (isTab(c.r)) {
     const tabBtn = ([r, l]) => `<button class="tab ${c.r === r ? 'on' : ''}" data-act="tab" data-r="${r}"><span class="ti">${licon(r)}</span><span>${esc(l)}</span></button>`;
@@ -2824,8 +2862,8 @@ function more() {
     group('Goals & saving', row('target', 'Goals', 'Umra, a car, a laptop, each with its own date', 'goalsPage') + row('wallet', 'Piggy bank', 'Everything you saved, month by month', 'piggyPage') + row('spend', 'Month plan', 'Every month like your spreadsheet: income, installments, living, what is left', 'monthPlanPage') + row('wallet', 'Income & salary', 'Your monthly salary, other income, money set aside', 'income') + row('coins', 'Everything I own', 'Your money and gold in one number, in dollars and gold, and how it changed', 'wealthPage')) +
     group('Reports & insights', row('chart', 'Spending path', 'Everyday spending so far against earlier months, as a range', 'trajectoryPage') + row('more', 'Spending layers', 'Fixed, essential and optional, the days you spend on, and your buying power', 'layers') + row('scale', 'Plan ahead', 'Can I afford this? What if I save? When money runs short', 'plan')) +
     group('Look & settings', row('cloud', 'Settings', 'Month start, look, savings goal, PIN lock, backup', 'settings')) +
-    `<div class="card bigcard tap dangercard" data-act="reset-all"><span class="bigicon">🗑️</span>
-    <div class="grow"><div class="mid" style="color:var(--error)">Start over</div><div class="small">Delete all my data and begin from zero</div></div><span class="chev">›</span></div></main>`;
+    `<div class="card bigcard tap dangercard" data-act="open" data-r="freshStart"><span class="bigicon">🗑️</span>
+    <div class="grow"><div class="mid" style="color:var(--error)">Start over</div><div class="small">Choose what to wipe and what to keep, then enter your real balance</div></div><span class="chev">›</span></div></main>`;
 }
 
 function income() {
@@ -3251,7 +3289,7 @@ const actions = {
   'ai-forget': () => { AI.cfg.clearNotes(); render(); },
   'ai-send': () => aiSend(),
   tab: (el) => go(el.dataset.r),
-  open: (el) => go(el.dataset.r, el.dataset.type ? { type: el.dataset.type } : {}),
+  open: (el) => { if (el.dataset.r === 'freshStart') ui.fresh = null; go(el.dataset.r, el.dataset.type ? { type: el.dataset.type } : {}); },
   back: () => back(),
   'hide-install': () => { ui.hideInstall = true; try { localStorage.setItem('pocketta-hide-install', '1'); } catch { /* fine */ } render(); },
   'toggle-theme': () => R.setSetting('theme', isDark() ? 'LIGHT' : 'DARK'),
@@ -3578,7 +3616,37 @@ const actions = {
   'sync-delete': () => confirmSheet('Delete your data from the cloud?', 'This removes the copy in the cloud and its safety copy. Your data on this device is not touched.', 'Delete from cloud', () => { Sync.deleteCloud().then(() => toast('Deleted from the cloud')).catch(() => toast('Could not delete. Check your internet.')); }),
   backup: () => backup(),
   restore: () => $('#restore-file').click(),
-  'reset-all': () => resetAll(),
+  'fresh-tick': (el) => { ui.fresh.o[el.dataset.k] = el.checked; render(); },
+  'fresh-go': () => {
+    const o = ui.fresh.o, rows = FRESH_ROWS.map(([k, t]) => [t, o[k]]);
+    const wiped = rows.filter((r) => r[1]).map((r) => r[0]).join(', ') || 'nothing', kept = rows.filter((r) => !r[1]).map((r) => r[0]).join(', ') || 'nothing';
+    sheet({
+      title: 'Start over?', saveLabel: 'Delete now',
+      body: `<p><b>Deleted:</b> ${esc(wiped)}</p><p><b>Stays:</b> ${esc(kept)}</p><p class="small">A backup is saved first.</p>`,
+      onSave: () => {
+        const text = R.freshBackup();
+        try {
+          const a = document.createElement('a');
+          a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+          a.download = `pocketta-before-fresh-start-${C.isoOf(C.todayEpoch())}.json`;
+          document.body.appendChild(a); a.click(); a.remove();
+          setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        } catch { /* the copy kept in this browser is enough */ }
+        if (o.notes) { AI.cfg.clearNotes(); AI.cfg.clearChat(); }
+        R.freshStart(o);
+        ui.fresh.stage = 1; render();
+      },
+    });
+  },
+  'fresh-bal-save': () => {
+    const v = C.parseNumber($('#fresh-bal')?.value || '');
+    if (v == null) return toast('Type a number');
+    R.setStartingBalance(v); ui.fresh = null; ui.stack = [{ r: 'home' }]; render(); toast('Saved');
+  },
+  'fresh-undo': () => confirmSheet('Undo?', 'Everything goes back to how it was before you started over.', 'Undo', () => {
+    if (R.restoreFreshBackup()) { ui.fresh = null; ui.stack = [{ r: 'home' }]; render(); toast('Everything is back'); } else toast('No backup found');
+  }),
+  'fresh-full': () => fullReset(),
   start: () => {
     const root = $('#onb');
     const [cur, cc] = pickedCurrency($('#clist')?.dataset.sel || 'EG');
