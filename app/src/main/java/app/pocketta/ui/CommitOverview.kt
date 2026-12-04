@@ -295,6 +295,11 @@ internal fun buildItems(
         out += CItem(kind, t.sourceId, t.note, "Paid", t.base, LocalDate.ofEpochDay(t.epochDay), paid = true)
     }
 
+    // Gam'eya payout already collected this cycle stays on the list as received money.
+    for (t in txns) if (t.type == TxType.INCOME && t.source == Source.CIRCLE) {
+        out += CItem(CKind.INCOME, t.sourceId, t.note.ifBlank { "Gam'eya" }, app.pocketta.core.Glance.GAMEYA + " · Received", t.base, LocalDate.ofEpochDay(t.epochDay), paid = true, incoming = true)
+    }
+
     // Salary: received (paid) or still expected.
     val received = txns.firstOrNull { it.source == Source.SALARY }
     if (received != null) {
@@ -369,6 +374,9 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
         iconFor = null
     }
 
+    // What was left from before this month (only the current month knows it).
+    var glanceCarry by remember { mutableStateOf(0.0) }
+    LaunchedEffect(off, cycle, txns, prefs) { glanceCarry = if (off == 0) repo.cashBefore(prefs, cycle.start.toEpochDay()) else 0.0 }
     val all = remember(bills, insts, circles, loans, loanInst, txns, prefs, today, cycle) { buildItems(bills, insts, circles, loans, loanInst, txns, prefs, repo, today, cycle, off) }
     val filtered = all.filter { Commitments.matches(filter, it) }
     val left = Commitments.leftToPay(all)
@@ -529,6 +537,9 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
 
     Box(modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                MonthGlanceCard(glanceOf(all, txns, prefs, cycle, glanceCarry), cycle, prefs, repo, current = off == 0, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
             item {
                 SectionCard(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), container = MaterialTheme.colorScheme.secondaryContainer) {
                     val totalN = all.count { !it.incoming && it.kind != CKind.INCOME }

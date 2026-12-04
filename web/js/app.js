@@ -1090,6 +1090,7 @@ function spend() {
     <button class="btn text" data-act="open" data-r="searchPage">Search</button>
     <button class="btn text" data-act="open" data-r="reportPage">Report ›</button>
     ${spent > 0 ? `<button class="btn text" data-act="share-month">Share</button>` : ''}</div>
+    ${glanceCard(-ui.spendOffset)}
     ${monthSummary(cycle, exp.filter((t) => !['BILL', 'INSTALLMENT', 'CIRCLE', 'LOAN'].includes(t.source)).reduce((a, t) => a + R.base(t), 0), income)}
     ${saved > 0 ? card(label('Put in piggy bank') + `<div class="big piggy-t">🐷 ${money(saved)}</div><div class="small">Counted against what is left, but not as everyday spending.</div>`) : ''}`;
   if (perList.length) {
@@ -1127,6 +1128,58 @@ function spend() {
   html += `<div class="pad"><input class="search" id="spend-search" type="search" placeholder="Search notes and categories" value="${esc(ui.spendSearch)}"></div>
     <div id="spend-list">${spendList(txns)}</div>${txns.length ? timelineCard(txns) : ''}<div class="spacer"></div>` + fab('Add', 'open', 'data-r="add"');
   return html;
+}
+
+/** The month in one look: what comes in, commitments, what is left of the living cost number, and what is kept at the end. */
+function glanceCard(off) {
+  const { out, cycle } = commitItems(off);
+  const st = R.S(), cur = base();
+  const txns = R.data.txns.filter((t) => cycle.contains(t.epochDay));
+  const fixed = ['BILL', 'INSTALLMENT', 'CIRCLE', 'LOAN'];
+  const living = txns.filter((t) => t.type === 'EXPENSE' && t.source !== 'PIGGY' && !fixed.includes(t.source)).reduce((a, t) => a + R.base(t), 0);
+  const other = txns.filter((t) => t.type === 'INCOME' && !['SALARY', 'CIRCLE', 'PIGGYOUT'].includes(t.source)).reduce((a, t) => a + R.base(t), 0);
+  const ym = P.ymOf(cycle.end);
+  const limit = st.livingOverrides && st.livingOverrides[ym] != null ? st.livingOverrides[ym] : (st.livingBase || 0);
+  const current = off === 0;
+  const g = X.monthGlance(out, other, living, limit, current ? R.cashBefore(cycle.start) : 0);
+  const row = (name, sub, chip, v, plus) => `<div class="row-flex line"><div class="grow"><b>${esc(name)}</b>${sub ? `<div class="small">${esc(sub)}</div>` : ''}</div>${chip ? `<span class="small">${esc(chip)}</span>` : ''}<b class="${plus ? 'good-t' : ''}">${v > 0 ? (plus ? '+' : '−') : ''}${money(v)}</b></div>`;
+  const chipOf = (l) => (l.expected > 0 ? 'Expected' : l.received > 0 ? 'Received' : '');
+  const tone = g.livingLevel === 'over' ? 'var(--error, #b3261e)' : g.livingLevel === 'near' ? 'var(--warn)' : 'var(--good, #1f5c48)';
+  const frac = limit > 0 ? Math.min(Math.max(living / limit, 0), 1) : 0;
+  const left = limit - living;
+  const hero = limit > 0
+    ? `<div class="glance-hero" data-act="glance-living" data-ym="${ym}"><div class="label">${esc(left < 0 ? 'Over the living cost by' : 'Living cost left')}</div>
+        <div class="glance-big" ${left < 0 ? 'style="color:var(--error, #b3261e)"' : ''}>${money(Math.abs(left))} ${cur}</div>
+        <div class="hbar"><i style="width:${Math.round(frac * 100)}%;background:${tone}"></i></div>
+        <div class="small">${esc(`Spent ${money(living)} · limit ${money(limit)}`)}</div>
+        ${g.livingLevel === 'near' ? `<div class="small" style="color:${tone}">You are close to the living cost limit</div>` : ''}
+        ${g.livingLevel === 'over' ? `<div class="small" style="color:${tone}">You went over the living cost</div>` : ''}</div>`
+    : `<div class="glance-hero" data-act="glance-living" data-ym="${ym}"><div class="label">Living cost</div><b>Set the amount you will not go over this month</b>
+        <div class="small">${esc(`Tap to set it. Spent so far ${money(living)}`)}</div></div>`;
+  return card(label('This month at a glance') +
+    (current ? row('Left from last month', '', '', g.carry, true) : '') +
+    row('Salary', '', chipOf(g.salary), g.salary.total, true) + row("Gam'eya", '', chipOf(g.gameya), g.gameya.total, true) +
+    row('Other income', g.external.expected > 0 ? `Received ${money(g.external.received)} · expected ${money(g.external.expected)}` : '', '', g.external.total, true) +
+    `<div class="row-flex line"><b class="grow">Total income</b><b class="good-t">${money(g.income)}</b></div>` +
+    row('Commitments this month', `Paid ${money(g.commitments - g.commitmentsLeft)} · ${money(g.commitmentsLeft)} left`, '', g.commitments, false) +
+    hero +
+    `<div class="glance-end"><div class="label">${esc(current ? 'Kept at the end of the month' : 'This month adds')}</div>
+      <div class="glance-big ${g.left < 0 ? 'bad-t' : 'good-t'}">${money(g.left)} ${cur}</div>
+      <div class="small">${esc(`Income ${money(g.income)} − commitments ${money(g.commitments)} − living ${money(g.livingCounted)}`)}</div>
+      <div class="small">Counts that you stay inside the living cost</div></div>`);
+}
+function glanceLivingSheet(ym) {
+  const s = R.S(), has = s.livingOverrides && s.livingOverrides[ym] != null;
+  sheet({
+    title: 'Living cost',
+    body: `<div class="small">The amount you will not go over this month. Next months keep the normal one.</div>` + numField('living', 'Living cost', has ? s.livingOverrides[ym] : (s.livingBase || null), { suffix: base() }),
+    onDelete: has ? () => { const o = { ...s.livingOverrides }; delete o[ym]; R.setSetting('livingOverrides', o); } : null,
+    onSave: (root) => {
+      const v = num(root, 'living'); if (!(v >= 0)) return 'Type the amount';
+      if (!(s.livingBase > 0) && !Object.keys(s.livingOverrides || {}).length) R.setSetting('livingBase', v);
+      else R.setSetting('livingOverrides', { ...(s.livingOverrides || {}), [ym]: v });
+    },
+  });
 }
 
 /** Income against commitments for a month, then every income and commitment of that month by date. */
@@ -1850,6 +1903,8 @@ function commitItems(off = 0) {
     else continue;
     push({ kind, refId: t.sourceId, name: t.note, sub: 'Paid', amount: t.amount * (t.rate || 1), date: t.epochDay, paid: true });
   }
+  // Gam'eya payout already collected this cycle stays on the list as received money.
+  for (const t of inCycle) if (t.type === 'INCOME' && t.source === 'CIRCLE') push({ kind: 'INCOME', refId: t.sourceId, name: t.note || "Gam'eya", sub: X.GAMEYA_SUB + ' · Received', amount: R.base(t), date: t.epochDay, paid: true, incoming: true });
   const got = inCycle.find((t) => t.source === 'SALARY');
   if (got) push({ kind: 'INCOME', refId: 0, name: 'Salary', sub: 'Received', amount: got.amount * (got.rate || 1), date: got.epochDay, paid: true, incoming: true });
   else if (off >= 0) {
@@ -1937,7 +1992,7 @@ function commitOverview() {
   };
   // today / late card
   const dueNow = off === 0 ? all.filter((i) => selectable(i, 0) && i.date <= today) : [];
-  let html = card(`${label(off === 0 ? 'Left to pay this month' : 'Commitments this month')}<div class="big hero-n">${money(off === 0 ? left : total)} ${base()}</div>
+  let html = glanceCard(off) + card(`${label(off === 0 ? 'Left to pay this month' : 'Commitments this month')}<div class="big hero-n">${money(off === 0 ? left : total)} ${base()}</div>
     <div>${off !== 0 ? `${all.filter((i) => !i.incoming).length} payments` : n === 0 ? 'Nothing left to pay. Well done!' : `${n} ${n === 1 ? "payment" : "payments"} to go`}</div><div class="small">${esc(monthName)}</div>
     ${off === 0 && total > 0 ? `<div class="hbar"><i style="width:${Math.round((total - left) / total * 100)}%"></i></div><div class="small">Paid ${money(total - left)} of ${money(total)}</div>` : ''}
     ${off === 0 && n > 0 ? `<button class="btn filled wide pad-t" data-act="pay-all">Pay all of ${esc(C.fmtMonth(cycle.start))} (${money(left)})</button>` : ''}`, 'primary');
@@ -3162,6 +3217,7 @@ const actions = {
   'mp-open': (el) => { const ym = +el.dataset.ym; ui.mp.open = ui.mp.open === ym ? null : ym; render(); },
   'mp-save': () => { const v = C.parseNumber($('#monthplan [name="living"]').value); R.setSetting('livingBase', v > 0 ? v : 0); toast('Saved'); },
   'mp-living': (el) => livingSheet(+el.dataset.ym),
+  'glance-living': (el) => glanceLivingSheet(+el.dataset.ym),
   'ai-toggle': () => { ui.chat.settings = !(ui.chat.settings ?? !AI.hasKey()); ui.chat.replacing = false; ui.chat.msg = ''; render(); },
   'ai-save': async () => {
     const root = $('#aiset'), key = val(root, 'key').trim(), ch = ui.chat;
