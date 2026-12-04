@@ -147,3 +147,24 @@ console.log('fresh-start 3 ok');
   assert.equal(n('CIRCLE'), 0, 'nothing is marked paid after "not paid", so nothing is written');
   console.log('fresh-start 5 ok');
 }
+
+// Screenshot numbers: paid commitments 44,049, typed balance 6,240. Nothing is "left from last month", repeating changes nothing.
+{
+  R.freshStart({ ...R.FRESH_USUAL });
+  R.setSetting('salary', 0);
+  const cy = C.cycleFor(today, 1);
+  R.data.bills = []; R.data.loans = []; R.data.loanInstallments = [];
+  R.data.installments = [{ id: 8101, name: 'valU', type: 'x', amount: 30000, total: 12, paid: 1, firstDue: cy.start, remindDays: 1 }];
+  R.data.circles = [{ id: 8102, name: 'Gam', share: 14049, months: 10, myTurn: 9, paid: 1, firstDue: cy.start, payoutReceived: false, walletId: null, remindDays: 1 }];
+  const total = () => Math.round(Object.values(R.balances()).reduce((a, v) => a + v, 0));
+  for (let k = 0; k < 3; k++) {
+    R.finishFreshStart(6240, false, R.FRESH_PAID_NOW);
+    assert.equal(R.cashBefore(cy.start), 0, 'Left from last month is 0');
+    assert.equal(total(), 6240, 'balance is what he typed');
+    const paid = R.data.txns.filter((t) => ['INSTALLMENT', 'CIRCLE'].includes(t.source) && cy.contains(t.epochDay)).reduce((a, t) => a + t.amount, 0);
+    assert.equal(paid, 44049, 'commitments paid once');
+    const start = R.data.txns.filter((t) => t.source === 'OPENING');
+    assert.equal(start.length, 1); assert.equal(start[0].amount, 50289, 'month starts with 6,240 + 44,049');
+  }
+  console.log('fresh-start 6 ok');
+}

@@ -308,9 +308,12 @@ class Repo private constructor(private val app: Context) {
         val today = LocalDate.now()
         val cycle = CycleMath.cycleFor(today, p.cycleStart)
         val cStart = cycle.start.toEpochDay(); val cNext = cycle.nextStart.toEpochDay()
+        // Starting money typed in an earlier run is replaced, never added to. Unless the balance is "from before the month", nothing is carried over from last month.
+        dao.allTxns().filter { it.source == Source.OPENING }.forEach { dao.deleteTxn(it) }
+        if (paidMode != FreshStart.PAID_FROM_START) dao.wallets().forEach { if (it.opening != 0.0) dao.updateWallet(it.copy(opening = 0.0)) }
         val replayInst = HashMap<Long, Int>(); val replayCircle = HashMap<Long, Int>(); val replayBill = ArrayList<Long>()
         val origInst = HashMap<Long, Int>(); val origCircle = HashMap<Long, Int>(); val origBill = HashMap<Long, Long>()
-        fun cycleRecords(source: String, id: Long) = dao.allTxns().filter { it.type == TxType.EXPENSE && it.source == source && it.sourceId == id && it.epochDay in cStart until cNext }
+        suspend fun cycleRecords(source: String, id: Long) = dao.allTxns().filter { it.type == TxType.EXPENSE && it.source == source && it.sourceId == id && it.epochDay in cStart until cNext }
         // Repeating this flow must not pay anything twice: an installment, gam'eya share or monthly bill is recorded once per month.
         // Records beyond the number of due dates in this month (left by earlier runs) are removed first.
         for (i in dao.installments()) {
@@ -385,6 +388,14 @@ class Repo private constructor(private val app: Context) {
             if (!Reconcile.isMatched(delta)) dao.updateWallet(w.copy(opening = w.opening + delta / p2.rateOf(w.currency)))
             return id
         }
+        suspend fun setStartingMoney(): Long {
+            // The typed balance is the whole truth: money this month starts with, not "left from last month".
+            val p2 = prefs(); val id = defaultWallet(p2)
+            val delta = balance - walletBalance(id)
+            if (delta > 0.005) dao.insertTxn(Txn(type = TxType.INCOME, amount = delta, currency = p2.baseCurrency, walletId = id, note = "Starting balance", epochDay = cStart, source = Source.OPENING))
+            else if (!Reconcile.isMatched(delta)) { val w = dao.wallets().first { it.id == id }; dao.updateWallet(w.copy(opening = w.opening + delta / p2.rateOf(w.currency))) }
+            return id
+        }
         val wid: Long
         if (paidMode == FreshStart.PAID_FROM_START) {
             // Opening balance first, then salary and payments on top.
@@ -395,7 +406,7 @@ class Repo private constructor(private val app: Context) {
             if (salaryArrived) ensureSalary()
             // Paid payments are written as real records (so the month shows them), then the balance is set to what the person typed.
             if (paidMode == FreshStart.PAID_NOW) replay()
-            wid = setOpening()
+            wid = setStartingMoney()
         }
         logReconcile(ReconcileEntry(today.toEpochDay(), wid, Reconcile.MATCH, 0.0, "Starting balance after a fresh start"))
         changed()

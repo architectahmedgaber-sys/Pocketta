@@ -240,6 +240,9 @@ export const FRESH_UNPAID = 0, FRESH_PAID_NOW = 1, FRESH_PAID_FROM_START = 2;
  */
 export function finishFreshStart(balance, salaryArrived, paidMode) {
   const today = C.todayEpoch(), cycle = C.cycleFor(today, S().cycleStart);
+  // Starting money typed in an earlier run is replaced, never added to. Unless the balance is "from before the month", nothing is carried over from last month.
+  data.txns = data.txns.filter((t) => t.source !== 'OPENING');
+  if (paidMode !== FRESH_PAID_FROM_START) for (const w of data.wallets) w.opening = 0;
   const replay = { inst: new Map(), circle: new Map(), bills: [] };
   const orig = { inst: new Map(), circle: new Map(), bill: new Map() };
   const inCycle = (d) => d >= cycle.start && d < cycle.nextStart;
@@ -308,7 +311,10 @@ export function finishFreshStart(balance, salaryArrived, paidMode) {
     if (salaryArrived) ensureSalary();
     // Paid payments are written as real records (so the month shows them), then the balance is set to what the person typed.
     if (paidMode === FRESH_PAID_NOW) replayAll();
-    setOpening();
+    // The typed balance is the whole truth: money this month starts with, not "left from last month".
+    const delta = balance - walletBalance(wid);
+    if (delta > 0.005) data.txns.push(txn({ type: 'INCOME', amount: delta, currency: S().baseCurrency, rate: 1, walletId: wid, note: 'Starting balance', epochDay: cycle.start, source: 'OPENING' }));
+    else setOpening();
   }
   logReconcile({ day: today, walletId: wid, kind: 'MATCH', amount: 0, note: 'Starting balance after a fresh start' });
   changed();
