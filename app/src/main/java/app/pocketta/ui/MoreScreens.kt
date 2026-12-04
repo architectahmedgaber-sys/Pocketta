@@ -92,7 +92,7 @@ fun MoreScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
             MoreRow(LineIcons.Cloud, "Settings", "Month start, reminders, fingerprint lock, backup") { nav.open(Route.Settings) }
         }
         Gap(16)
-        ResetAllCard(repo, prefs)
+        ResetAllCard(nav)
     }
 }
 

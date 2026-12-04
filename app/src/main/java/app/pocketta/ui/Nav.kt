@@ -49,6 +49,8 @@ sealed interface Route {
     /** The monthly report of the month shown on the Month screen ([offset] cycles back). */
     data class Report(val offset: Int = 0) : Route
     data object Search : Route
+    /** 1.43: Start over with choices. */
+    data object FreshStart : Route
 }
 
 /** Five equal tabs; Today, Month, Commitments, Miqrish, More. Adding a transaction is the "+ Add" button on Today and Month. */

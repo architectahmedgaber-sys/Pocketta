@@ -195,6 +195,50 @@ export function importJson(text) {
 }
 export function wipe() { const { theme, lang } = data.settings; data = empty(); data.settings.theme = theme; data.settings.lang = lang; C.setCurrencyFormat(data.settings.baseCurrency); changed(); }
 
+// ---------- 1.43: Start over with choices ----------
+
+/** Same lists as FreshStart.kt (core). Web-only alert flags are added to the first list. */
+export const FRESH_TXN_KEYS = ['reconciles', 'carries', 'monthEndDone', 'monthEndDismissed', 'wealthHistory', 'paceAlert', 'leakAlert', 'limitAlerted', 'limitDismissed', 'overAlert', 'riseAlerted', 'repeatDismissed', 'exceptionalDismissed', 'smsSeen', 'piggyAutoDone'];
+export const FRESH_GOAL_KEYS = ['goalName', 'goalAmount', 'goalSaved', 'goals', 'piggy', 'piggyTarget', 'piggyAuto', 'piggyAutoPct', 'goldBuys', 'reserves'];
+export const FRESH_SALARY_KEYS = ['salary', 'salaryDay', 'salaryWallet', 'salarySteps', 'savingsPerMonth', 'livingBase', 'livingOverrides', 'household'];
+/** The usual choice: wipe spending and old balances, keep installments, bills, gam'eya, loans and salary. true = wipe. */
+export const FRESH_USUAL = { txns: true, goals: true, installments: false, bills: false, circles: false, loans: false, salary: false, notes: false };
+export function freshKeys(o) {
+  return [...(o.txns ? FRESH_TXN_KEYS : []), ...(o.goals ? FRESH_GOAL_KEYS : []), ...(o.salary ? FRESH_SALARY_KEYS : [])];
+}
+export const FRESH_COPY_KEY = 'pocketta-fresh-backup';
+/** A copy of everything, kept in this browser until the next fresh start. Returns the JSON text (the app also offers it as a file). */
+export function freshBackup() {
+  const text = exportJson();
+  try { localStorage.setItem(FRESH_COPY_KEY, JSON.stringify({ at: Date.now(), text })); } catch { /* too big: the downloaded file is the copy */ }
+  return text;
+}
+export function hasFreshBackup() { try { return !!localStorage.getItem(FRESH_COPY_KEY); } catch { return false; } }
+export function restoreFreshBackup() {
+  try { const j = JSON.parse(localStorage.getItem(FRESH_COPY_KEY) || 'null'); return !!j && importJson(j.text); } catch { return false; }
+}
+/** Wipes what [o] says (true = wipe). Categories and wallets stay; with the records wiped the starting balance goes back to zero. */
+export function freshStart(o) {
+  const d = data, def = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
+  if (o.txns) { d.txns = []; for (const w of d.wallets) w.opening = 0; }
+  if (o.installments) d.installments = [];
+  if (o.bills) d.bills = [];
+  if (o.circles) d.circles = [];
+  if (o.loans) { d.loans = []; d.loanInstallments = []; }
+  for (const k of freshKeys(o)) d.settings[k] = def[k];
+  ensureSeeded();
+  changed();
+  if (!o.salary) ensureSalary();
+}
+/** After a fresh start: the real money now. Moves the starting balance and writes a match in the log. Not spending, not income. */
+export function setStartingBalance(actual) {
+  const wid = defaultWallet(), w = byId(data.wallets, wid);
+  const delta = actual - walletBalance(wid);
+  if (!X.reconMatched(delta)) w.opening += delta / rateOf(w.currency);
+  logReconcile({ day: C.todayEpoch(), walletId: wid, kind: 'MATCH', amount: 0, note: 'Starting balance after a fresh start' });
+  changed();
+}
+
 // ---------- Seed ----------
 
 export function ensureSeeded() {

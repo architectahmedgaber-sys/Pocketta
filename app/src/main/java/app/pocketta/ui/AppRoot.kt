@@ -85,6 +85,7 @@ fun AppRoot(repo: Repo, nav: Nav, prefs: Prefs, authenticate: (String, () -> Uni
                 Route.MonthPlan -> MonthPlanScreen(repo, nav, prefs)
                 is Route.Report -> ReportScreen(repo, nav, prefs, current.offset)
                 Route.Search -> SearchScreen(repo, nav, prefs)
+                Route.FreshStart -> FreshStartScreen(repo, nav, prefs)
                 else -> {}
             }
         }
