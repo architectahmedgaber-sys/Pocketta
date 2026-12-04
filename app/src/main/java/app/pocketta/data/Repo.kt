@@ -267,7 +267,7 @@ class Repo private constructor(private val app: Context) {
 
     /**
      * 1.43 "Start over" with choices ([o]: true = wipe). Categories and wallets stay (bills and installments point at them).
-     * With the money records wiped, the starting balance goes back to zero until the person types the real one ([setStartingBalance]).
+     * With the money records wiped, the starting balance goes back to zero until the person types the real one ([finishFreshStart]).
      */
     suspend fun freshStart(o: FreshStart.Options) = withContext(Dispatchers.IO) {
         db.withTransaction {
@@ -281,7 +281,6 @@ class Repo private constructor(private val app: Context) {
             if (keys.isNotEmpty()) raw.execSQL("DELETE FROM settings WHERE key IN (" + keys.joinToString(",") { "'$it'" } + ")")
         }
         ensureSeeded()
-        if (o.salary.not()) ensureSalary()
         changed()
     }
 
@@ -296,14 +295,44 @@ class Repo private constructor(private val app: Context) {
 
     fun latestSafetyCopy(): File? = File(app.filesDir, "backups").listFiles { x -> x.name.startsWith("before-fresh-start-") }?.maxByOrNull { it.name }
 
-    /** After a fresh start: the real money now. Moves the starting balance (not spending, not income) and writes a match in the log. */
-    suspend fun setStartingBalance(actual: Double) = withContext(Dispatchers.IO) {
+    /**
+     * After a fresh start: what is true right now. [balance] is the money in hand (it already includes this month's salary when
+     * [salaryArrived], and already has this month's payments taken off when [paidThisMonth]).
+     * - Salary not arrived: this month's salary record is removed and not recorded by itself; it stays "still coming".
+     * - Payments not paid yet: this month's installments, gam'eya shares and monthly bills go back to unpaid, so they come off Available.
+     */
+    suspend fun finishFreshStart(balance: Double, salaryArrived: Boolean, paidThisMonth: Boolean) = withContext(Dispatchers.IO) {
         val p = prefs()
-        val id = defaultWallet(p)
+        val today = LocalDate.now()
+        val cycle = CycleMath.cycleFor(today, p.cycleStart)
+        val cStart = cycle.start.toEpochDay(); val cNext = cycle.nextStart.toEpochDay()
+        if (!paidThisMonth) {
+            for (i in dao.installments()) {
+                val n = FreshStart.unpaidThisMonth(i.paid, cycle.start) { InstallmentPlan(i.amount, i.total, i.paid, LocalDate.ofEpochDay(i.firstDue)).dueOf(it) }
+                if (n != i.paid) dao.updateInstallment(i.copy(paid = n))
+            }
+            for (c in dao.circles()) {
+                val n = FreshStart.unpaidThisMonth(c.paid, cycle.start) { InstallmentPlan(c.share, c.months, c.paid, LocalDate.ofEpochDay(c.firstDue)).dueOf(it) }
+                if (n != c.paid) dao.updateCircle(c.copy(paid = n))
+            }
+            for (b in dao.bills()) {
+                if (b.frequency != "MONTHLY") continue
+                FreshStart.unpaidBillDue(LocalDate.ofEpochDay(b.nextDue), b.anchorDay, cycle.start, cycle.nextStart)?.let { dao.updateBill(b.copy(nextDue = it.toEpochDay())) }
+            }
+        }
+        if (salaryArrived) {
+            dao.put(SettingRow("salaryHeld", "0"))
+            ensureSalary()
+        } else {
+            dao.put(SettingRow("salaryHeld", cStart.toString()))
+            dao.allTxns().filter { it.source == Source.SALARY && it.epochDay in cStart until cNext }.forEach { dao.deleteTxn(it) }
+        }
+        val p2 = prefs()
+        val id = defaultWallet(p2)
         val w = dao.wallets().first { it.id == id }
-        val delta = actual - walletBalance(id)
-        if (!Reconcile.isMatched(delta)) dao.updateWallet(w.copy(opening = w.opening + delta / p.rateOf(w.currency)))
-        logReconcile(ReconcileEntry(LocalDate.now().toEpochDay(), id, Reconcile.MATCH, 0.0, "Starting balance after a fresh start"))
+        val delta = balance - walletBalance(id)
+        if (!Reconcile.isMatched(delta)) dao.updateWallet(w.copy(opening = w.opening + delta / p2.rateOf(w.currency)))
+        logReconcile(ReconcileEntry(today.toEpochDay(), id, Reconcile.MATCH, 0.0, "Starting balance after a fresh start"))
         changed()
     }
 
@@ -729,6 +758,7 @@ class Repo private constructor(private val app: Context) {
         val salary = salaryFor(p, d)
         if (salary <= 0) return
         if (today.isBefore(d)) return
+        if (p.salaryHeld == cycle.start.toEpochDay()) return
         if (dao.countSource(Source.SALARY, cycle.start.toEpochDay(), cycle.nextStart.toEpochDay()) > 0) return
         val wallet = dao.wallets().firstOrNull { it.id == p.salaryWallet && !it.archived }?.id ?: defaultWallet(p)
         dao.insertTxn(

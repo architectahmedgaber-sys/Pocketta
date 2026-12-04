@@ -1,5 +1,9 @@
 // Generated from the Android app's Arabic words (ArabicWords.kt). Extra web-only words are in i18n.js.
 export const DICT = {
+"This month's salary has already arrived": "مرتب الشهر ده نزل فعلًا",
+"Its amount is inside this balance. Leave it unticked if it is still coming: it is then counted as expected.": "مبلغه داخل في الرصيد ده. سيبه من غير علامة لو لسه جاي: وقتها بيتحسب كمتوقع.",
+"This month's installments and bills are already paid": "أقساط وفواتير الشهر ده اتدفعت فعلًا",
+"Tick only if this balance is after paying them. Unticked, they come off what is left.": "علّم بس لو الرصيد ده بعد ما دفعتها. من غير علامة، بتتخصم من اللي فاضل.",
 "Choose what to wipe and what to keep, then enter your real balance": "اختار إيه يتمسح وإيه يفضل، وبعدين اكتب رصيدك الحقيقي",
 "Tick what you want deleted. Whatever you leave unticked stays exactly as it is.": "علّم على اللي عايز تمسحه. اللي مش معلّم عليه هيفضل زي ما هو بالظبط.",
 "Spending, income and old balances": "المصروفات والدخل والأرصدة القديمة",

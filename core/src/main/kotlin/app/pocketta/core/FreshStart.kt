@@ -1,5 +1,7 @@
 package app.pocketta.core
 
+import java.time.LocalDate
+
 /**
  * 1.43 "Start over" with choices: each box says what to wipe (true) or keep (false).
  * Categories and wallets are never wiped here (bills and installments point at them); with [txns] wiped the wallet's starting balance goes back to zero.
@@ -27,7 +29,7 @@ object FreshStart {
 
     val TXN_KEYS = listOf(
         "reconciles", "carries", "monthEndDone", "wealthHistory", "paceAlert", "leakAlert", "limitAlerted", "riseAlerted",
-        "repeatDismissed", "exceptionalDismissed", "smsSeen", "piggyAutoDone",
+        "repeatDismissed", "exceptionalDismissed", "smsSeen", "piggyAutoDone", "salaryHeld",
     )
     val GOAL_KEYS = listOf("goalName", "goalAmount", "goalSaved", "goals", "piggy", "piggyTarget", "piggyAuto", "piggyAutoPct", "goldBuys", "reserves")
     val SALARY_KEYS = listOf("salary", "salaryDay", "salaryWallet", "salarySteps", "savingsPerMonth", "livingBase", "livingOverrides", "household")
@@ -37,5 +39,22 @@ object FreshStart {
         if (o.txns) addAll(TXN_KEYS)
         if (o.goals) addAll(GOAL_KEYS)
         if (o.salary) addAll(SALARY_KEYS)
+    }
+
+    /**
+     * After a fresh start the person may say this month's installments are not paid yet. [paid] goes back while the last paid
+     * due date ([dueOf] of paid - 1) falls on or after [cycleStart], so earlier months stay paid.
+     */
+    fun unpaidThisMonth(paid: Int, cycleStart: LocalDate, dueOf: (Int) -> LocalDate): Int {
+        var p = paid
+        while (p > 0 && !dueOf(p - 1).isBefore(cycleStart)) p--
+        return p
+    }
+
+    /** A monthly bill already paid this month has its next due date in a later month: the due date it had before, or null when nothing was paid this month. */
+    fun unpaidBillDue(nextDue: LocalDate, anchorDay: Int, cycleStart: LocalDate, nextStart: LocalDate): LocalDate? {
+        val m = nextDue.minusMonths(1).withDayOfMonth(1)
+        val prev = m.withDayOfMonth(anchorDay.coerceIn(1, m.lengthOfMonth()))
+        return if (!prev.isBefore(cycleStart) && prev.isBefore(nextStart) && !nextDue.isBefore(nextStart)) prev else null
     }
 }

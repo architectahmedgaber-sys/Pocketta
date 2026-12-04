@@ -13,6 +13,8 @@ data class Prefs(
     val salary: Double = 0.0,
     val salaryDay: Int = 1,
     val salaryWallet: Long = 0,
+    /** 1.43.1: the cycle (its start day) whose salary has not arrived yet, so it is not recorded by itself. */
+    val salaryHeld: Long = 0,
     val savingsPerMonth: Double = 0.0,
     val lock: Boolean = false,
     /** Seconds the app stays unlocked after you leave it (0, 30, 60, 300). */
@@ -168,6 +170,7 @@ data class Prefs(
                 salary = d("salary", 0.0),
                 salaryDay = i("salaryDay", 1),
                 salaryWallet = l("salaryWallet", 0),
+                salaryHeld = l("salaryHeld", 0),
                 savingsPerMonth = d("savingsPerMonth", 0.0),
                 lock = b("lock", false),
                 lockGrace = i("lockGrace", 0),
