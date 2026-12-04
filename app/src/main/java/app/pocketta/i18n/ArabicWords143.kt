@@ -66,5 +66,7 @@ object ArabicWords143 {
         "Saved history" to "السجل المحفوظ",
         "Wealth history and saved prices" to "سجل الثروة والأسعار المحفوظة",
         "Check my numbers first (deletes nothing)" to "افحص أرقامي الأول (من غير ما يمسح حاجة)",
+        "Edit" to "تعديل",
+        "Open a line to see its entries. Tap an entry, or Edit, to change it." to "افتح أي سطر تشوف تفاصيله. اضغط على أي عملية أو على تعديل عشان تغيّرها.",
     )
 }

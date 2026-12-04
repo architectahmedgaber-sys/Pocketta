@@ -2761,11 +2761,13 @@ function explainPage() {
     }).join('');
     const sign = x.amount > 0.004 ? '+' : x.amount < -0.004 ? '−' : '';
     const summary = `<div class="eline"><span class="grow"><span>${esc(x.title)}</span>${items.length ? ' ▸' : ''}${x.note ? `<div class="small">${esc(x.note)}</div>` : ''}</span><b><bdi dir="ltr">${x.bold ? '' : sign}${money(Math.abs(x.amount))} ${esc(cur)}</bdi></b></div>`;
-    return items.length ? `<details class="line"><summary>${summary}</summary><div class="inset">${rows}</div></details>` : summary;
+    const fix = { 'Balance you started with': 'edit-balance', 'Money in my account': 'edit-balance', 'Money from before this month': 'edit-balance', 'Salary still expected': 'open|income', 'In my piggy bank': 'open|piggyPage', "Gold at today's price": 'open|currencyPage' }[x.title];
+    const fixBtn = fix ? `<button class="btn tonal" ${fix.startsWith('open|') ? `data-act="open" data-r="${fix.slice(5)}"` : `data-act="${fix}"`}>Edit</button>` : '';
+    return items.length ? `<details class="line"><summary>${summary}</summary><div class="inset">${rows}${fixBtn}</div></details>` : summary + fixBtn;
   };
   const section = (title, total, lines, note) => card(`${label(title)}<div class="big-n">${money(total)} ${esc(cur)}</div><div class="small">${note}</div><div class="gap8"></div>${lines.map(line).join('')}`);
   return topbar('Where the balance comes from') + `<main class="page">
-    <div class="small">Open a line to see its entries. Tap an entry to edit it.</div>
+    <div class="small">Open a line to see its entries. Tap an entry, or Edit, to change it.</div>
     ${section('Available', e.available, e.availableLines, 'What remains for this month after spending, commitments and money set aside.')}
     ${section('Everything I own', e.mine, e.mineLines, 'Your account, piggy bank and gold. Balance corrections are separate from income and spending.')}
     <button class="btn filled wide" data-act="edit-balance">Correct my real balance</button>

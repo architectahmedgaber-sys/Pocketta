@@ -1,5 +1,6 @@
 // Generated from the Android app's Arabic words (ArabicWords.kt). Extra web-only words are in i18n.js.
 export const DICT = {
+"Open a line to see its entries. Tap an entry, or Edit, to change it.": "افتح أي سطر تشوف تفاصيله. اضغط على أي عملية أو على تعديل عشان تغيّرها.",
 "Check my numbers first (deletes nothing)": "افحص أرقامي الأول (من غير ما يمسح حاجة)",
 "Goals": "الأهداف",
 "Piggy bank": "الحصالة",
