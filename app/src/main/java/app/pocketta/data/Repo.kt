@@ -315,6 +315,11 @@ class Repo private constructor(private val app: Context) {
                 val n = FreshStart.unpaidThisMonth(c.paid, cycle.start) { InstallmentPlan(c.share, c.months, c.paid, LocalDate.ofEpochDay(c.firstDue)).dueOf(it) }
                 if (n != c.paid) dao.updateCircle(c.copy(paid = n))
             }
+            // Loan repayments ticked this month go back to unpaid too (the loan owes them again).
+            for (r in dao.loanInstallments().filter { it.paidDay != null && it.paidDay in cStart until cNext && it.paidAmount > 0.004 }) {
+                dao.updateLoanInstallment(r.copy(paidAmount = 0.0, paidDay = null))
+                dao.loans().firstOrNull { it.id == r.loanId }?.let { l -> dao.updateLoan(l.copy(repaid = (l.repaid - r.paidAmount).coerceAtLeast(0.0), closed = false)) }
+            }
             for (b in dao.bills()) {
                 if (b.frequency != "MONTHLY") continue
                 FreshStart.unpaidBillDue(LocalDate.ofEpochDay(b.nextDue), b.anchorDay, cycle.start, cycle.nextStart)?.let { dao.updateBill(b.copy(nextDue = it.toEpochDay())) }

@@ -241,6 +241,12 @@ export function finishFreshStart(balance, salaryArrived, paidThisMonth) {
     const back = (x, amount, total) => { while (x.paid > 0 && C.plan(amount, total, x.paid, x.firstDue).dueOf(x.paid - 1) >= cycle.start) x.paid--; };
     for (const i of data.installments) back(i, i.amount, i.total);
     for (const c of data.circles) back(c, c.share, c.months);
+    for (const r of data.loanInstallments) {
+      if (r.paidDay == null || r.paidDay < cycle.start || r.paidDay >= cycle.nextStart || !((r.paidAmount || 0) > 0.004)) continue;
+      const l = byId(data.loans, r.loanId);
+      if (l) { l.repaid = Math.max(l.repaid - r.paidAmount, 0); l.closed = false; }
+      r.paidAmount = 0; r.paidDay = null;
+    }
     for (const b of data.bills) {
       if (b.frequency !== 'MONTHLY' || b.nextDue < cycle.nextStart) continue;
       const prev = C.addMonths(b.nextDue, -1, b.anchorDay);

@@ -81,3 +81,11 @@ const hh = R.home();
 assert.ok(Math.abs(hh.budget.left - (6000 - hh.budget.committed)) < 1, 'available = 6000 - commitments: ' + hh.budget.left);
 assert.ok(Math.abs(Object.values(R.balances()).reduce((a, v) => a + v, 0) - 6000) < 0.011);
 console.log('fresh-start 2 ok');
+
+// A loan repayment ticked this month goes back to unpaid too.
+R.data.loans.push({ id: 9001, person: 'Sara', direction: 'BORROWED', amount: 1200, repaid: 400, epochDay: today - 60, dueDay: today, note: '', closed: false, recordedIncome: false, scheduleType: 'INSTALLMENTS', countInBudget: true });
+R.data.loanInstallments.push({ id: 9002, loanId: 9001, dueDay: today, amount: 400, paidAmount: 400, paidDay: today, walletId: null });
+R.finishFreshStart(6000, true, false);
+assert.equal(R.data.loans.find((l) => l.id === 9001).repaid, 0);
+assert.equal(R.data.loanInstallments.find((r) => r.id === 9002).paidAmount, 0);
+console.log('fresh-start 3 ok');
