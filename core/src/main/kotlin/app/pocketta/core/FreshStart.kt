@@ -10,8 +10,16 @@ object FreshStart {
     data class Options(
         /** Spending, income and every old balance (starting balance, corrections, month-end notes). */
         val txns: Boolean = true,
-        /** Goals, piggy bank, gold and money reserved by hand. */
+        /** Goals. */
         val goals: Boolean = true,
+        val piggy: Boolean = true,
+        val gold: Boolean = true,
+        /** Money reserved by hand. */
+        val reserves: Boolean = true,
+        /** Monthly limits set on categories (the categories stay). */
+        val limits: Boolean = false,
+        /** Saved wealth history and gold/price history. */
+        val history: Boolean = true,
         val installments: Boolean = false,
         val bills: Boolean = false,
         val circles: Boolean = false,
@@ -21,7 +29,7 @@ object FreshStart {
         /** Miqrish notes and chat. */
         val notes: Boolean = false,
     ) {
-        val anything: Boolean get() = txns || goals || installments || bills || circles || loans || salary || notes
+        val anything: Boolean get() = txns || goals || piggy || gold || reserves || limits || history || installments || bills || circles || loans || salary || notes
     }
 
     /** The usual choice: wipe spending and old balances, keep installments, bills, gam'eya, loans and salary. */
@@ -36,13 +44,21 @@ object FreshStart {
         "reconciles", "carries", "monthEndDone", "wealthHistory", "paceAlert", "leakAlert", "limitAlerted", "riseAlerted",
         "repeatDismissed", "exceptionalDismissed", "smsSeen", "piggyAutoDone", "salaryHeld",
     )
-    val GOAL_KEYS = listOf("goalName", "goalAmount", "goalSaved", "goals", "piggy", "piggyTarget", "piggyAuto", "piggyAutoPct", "goldBuys", "reserves")
+    val GOAL_KEYS = listOf("goalName", "goalAmount", "goalSaved", "goals")
+    val PIGGY_KEYS = listOf("piggy", "piggyTarget", "piggyAuto", "piggyAutoPct", "piggyAutoDone")
+    val GOLD_KEYS = listOf("goldBuys")
+    val RESERVE_KEYS = listOf("reserves")
+    val HISTORY_KEYS = listOf("wealthHistory", "priceLog")
     val SALARY_KEYS = listOf("salary", "salaryDay", "salaryWallet", "salarySteps", "savingsPerMonth", "livingBase", "livingOverrides", "household")
 
     /** Setting keys that go back to their default for these options. */
     fun settingKeys(o: Options): Set<String> = buildSet {
         if (o.txns) addAll(TXN_KEYS)
         if (o.goals) addAll(GOAL_KEYS)
+        if (o.piggy) addAll(PIGGY_KEYS)
+        if (o.gold) addAll(GOLD_KEYS)
+        if (o.reserves) addAll(RESERVE_KEYS)
+        if (o.history) addAll(HISTORY_KEYS)
         if (o.salary) addAll(SALARY_KEYS)
     }
 

@@ -20,6 +20,8 @@ object Source {
     const val CIRCLE = "CIRCLE"
     const val LOAN = "LOAN"
     /** Money put into the piggy bank (an expense that is saved, not spent) and money taken back out (income). */
+    /** 1.43.4: the money typed after a fresh start, recorded as this month's starting money (never as "left from last month"). */
+    const val OPENING = "OPENING"
     const val PIGGY = "PIGGY"
     const val PIGGYOUT = "PIGGYOUT"
     /** A PIGGY / PIGGYOUT record with this sourceId is gold bought or sold: saved like the piggy bank, but it never touches the piggy bank's own total. */

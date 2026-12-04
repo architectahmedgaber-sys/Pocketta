@@ -51,7 +51,7 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
     var stage by remember { mutableIntStateOf(0) }
     var balance by remember { mutableStateOf("") }
     var salaryArrived by remember { mutableStateOf(true) }
-    var paidMode by remember { mutableIntStateOf(FreshStart.UNPAID) }
+    var paidMode by remember { mutableIntStateOf(FreshStart.PAID_FROM_START) }
     var full by remember { mutableIntStateOf(0) }
     var undo by remember { mutableStateOf(false) }
 
@@ -64,7 +64,12 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 Text("Tick what you want deleted. Whatever you leave unticked stays exactly as it is.", style = MaterialTheme.typography.bodyMedium)
                 SectionCard {
                     Pick("Spending, income and old balances", "Every record, the starting balance, corrections and month-end notes", o.txns) { o = o.copy(txns = it) }
-                    Pick("Goals, piggy bank, gold and reserved money", null, o.goals) { o = o.copy(goals = it) }
+                    Pick("Goals", null, o.goals) { o = o.copy(goals = it) }
+                    Pick("Piggy bank", null, o.piggy) { o = o.copy(piggy = it) }
+                    Pick("Gold", "What you bought and saved", o.gold) { o = o.copy(gold = it) }
+                    Pick("Reserved money", "Money you set aside by hand", o.reserves) { o = o.copy(reserves = it) }
+                    Pick("Category limits", "The categories stay, only their monthly limits go", o.limits) { o = o.copy(limits = it) }
+                    Pick("Saved history", "Wealth history and saved prices", o.history) { o = o.copy(history = it) }
                 }
                 SectionCard {
                     Label("Commitments")
@@ -81,6 +86,7 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                     "Categories, tags, your AI key and the look you chose always stay. A backup is saved automatically first, and you can undo right after.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                OutlinedButton(onClick = { nav.open(Route.Explain(0)) }, modifier = Modifier.fillMaxWidth()) { Text("Check my numbers first (deletes nothing)") }
                 Button(
                     enabled = o.anything && !busy, onClick = { confirm = true }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -94,13 +100,12 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 }
                 if (o.txns) {
                     SectionCard {
-                        Label("How much money do you have now?")
-                        NumberField("Your real balance", balance, { balance = it }, suffix = prefs.baseCurrency)
-                        Pick2("This month's salary has already arrived", "Its amount is inside this balance. Leave it unticked if it is still coming: it is then counted as expected.", salaryArrived) { salaryArrived = it }
+                        Label("Money you have this month")
+                        NumberField("Money you have now, before salary (0 if nothing)", balance, { balance = it }, suffix = prefs.baseCurrency)
+                        Pick2("This month's salary has already arrived", "It is added on top of this money. Leave it unticked if it is still coming: it is then counted as expected.", salaryArrived) { salaryArrived = it }
                         Label("This month's installments and bills")
+                        Radio("Paid", "They show in the month as paid, once, and come off the money.", paidMode == FreshStart.PAID_FROM_START) { paidMode = FreshStart.PAID_FROM_START }
                         Radio("Not paid yet", "They come off what is left.", paidMode == FreshStart.UNPAID) { paidMode = FreshStart.UNPAID }
-                        Radio("Paid, and my balance is what I hold now", "Nothing more comes off.", paidMode == FreshStart.PAID_NOW) { paidMode = FreshStart.PAID_NOW }
-                        Radio("Paid, and my balance is from before the salary and the payments", "The salary is added and the payments come off it.", paidMode == FreshStart.PAID_FROM_START) { paidMode = FreshStart.PAID_FROM_START }
                         Gap(8)
                         Button(enabled = parseNumber(balance) != null, onClick = {
                             scope.launch { repo.finishFreshStart(parseNumber(balance)!!, salaryArrived, paidMode); nav.back() }
@@ -157,7 +162,7 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
 }
 
 private fun items(o: FreshStart.Options, wiped: Boolean, lang: String): String = listOf(
-    "Spending and income" to o.txns, "Goals and piggy bank" to o.goals, "Installments" to o.installments, "Bills" to o.bills,
+    "Spending and income" to o.txns, "Goals" to o.goals, "Piggy bank" to o.piggy, "Gold" to o.gold, "Reserved money" to o.reserves, "Category limits" to o.limits, "Saved history" to o.history, "Installments" to o.installments, "Bills" to o.bills,
     "Gam'eya" to o.circles, "Loans" to o.loans, "Salary setup" to o.salary, "Miqrish notes" to o.notes,
 ).filter { it.second == wiped }.joinToString("، ".takeIf { lang == "AR" } ?: ", ") { Tr.t(it.first, lang) }
 

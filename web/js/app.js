@@ -219,7 +219,12 @@ function confirmSheet(title, text, yes, onYes) {
 
 const FRESH_ROWS = [
   ['txns', 'Spending and income', 'Spending, income and old balances', 'Every record, the starting balance, corrections and month-end notes'],
-  ['goals', 'Goals and piggy bank', 'Goals, piggy bank, gold and reserved money', ''],
+  ['goals', 'Goals', 'Goals', ''],
+  ['piggy', 'Piggy bank', 'Piggy bank', ''],
+  ['gold', 'Gold', 'Gold', 'What you bought and saved'],
+  ['reserves', 'Reserved money', 'Reserved money', 'Money you set aside by hand'],
+  ['limits', 'Category limits', 'Category limits', 'The categories stay, only their monthly limits go'],
+  ['history', 'Saved history', 'Saved history', 'Wealth history and saved prices'],
   ['installments', 'Installments', 'Installments', 'Kept with how many you have paid'],
   ['bills', 'Bills', 'Bills and subscriptions', ''],
   ['circles', "Gam'eya", "Gam'eya", ''],
@@ -234,13 +239,12 @@ function freshStartPage() {
   if (f.stage === 1) {
     return topbar('Start over') + `<main class="page form">` +
       card(`<b>Done ✓</b><div class="small">A backup was saved before deleting.</div>`) +
-      (o.txns ? card(label('How much money do you have now?') +
-        `<label class="field"><span>Your real balance</span><div class="input-wrap"><input id="fresh-bal" inputmode="decimal" autocomplete="off"><span class="suffix">${esc(cur)}</span></div></label>
-        <label class="check"><input type="checkbox" id="fresh-sal" checked><span><b>This month's salary has already arrived</b><div class="small">Its amount is inside this balance. Leave it unticked if it is still coming: it is then counted as expected.</div></span></label>
+      (o.txns ? card(label('Money you have this month') +
+        `<label class="field"><span>Money you have now, before salary (0 if nothing)</span><div class="input-wrap"><input id="fresh-bal" inputmode="decimal" autocomplete="off"><span class="suffix">${esc(cur)}</span></div></label>
+        <label class="check"><input type="checkbox" id="fresh-sal" checked><span><b>This month's salary has already arrived</b><div class="small">It is added on top of this money. Leave it unticked if it is still coming: it is then counted as expected.</div></span></label>
         ${label("This month's installments and bills")}
-        <label class="check"><input type="radio" name="fresh-paid" value="0" checked><span><b>Not paid yet</b><div class="small">They come off what is left.</div></span></label>
-        <label class="check"><input type="radio" name="fresh-paid" value="1"><span><b>Paid, and my balance is what I hold now</b><div class="small">Nothing more comes off.</div></span></label>
-        <label class="check"><input type="radio" name="fresh-paid" value="2"><span><b>Paid, and my balance is from before the salary and the payments</b><div class="small">The salary is added and the payments come off it.</div></span></label>
+        <label class="check"><input type="radio" name="fresh-paid" value="2" checked><span><b>Paid</b><div class="small">They show in the month as paid, once, and come off the money.</div></span></label>
+        <label class="check"><input type="radio" name="fresh-paid" value="0"><span><b>Not paid yet</b><div class="small">They come off what is left.</div></span></label>
         <button class="btn filled" data-act="fresh-bal-save">Save my balance</button>`) : '') +
       `<div class="row-flex"><button class="btn tonal" data-act="fresh-undo">Undo everything</button><button class="btn text" data-act="back">${o.txns ? 'Later' : 'Close'}</button></div></main>`;
   }
@@ -249,10 +253,11 @@ function freshStartPage() {
   const R_ = (k) => FRESH_ROWS.find((r) => r[0] === k);
   return topbar('Start over') + `<main class="page form">
     <p>Tick what you want deleted. Whatever you leave unticked stays exactly as it is.</p>` +
-    card(row(R_('txns')) + row(R_('goals'))) +
+    card(row(R_('txns')) + row(R_('goals')) + row(R_('piggy')) + row(R_('gold')) + row(R_('reserves')) + row(R_('limits')) + row(R_('history'))) +
     card(label('Commitments') + row(R_('installments')) + row(R_('bills')) + row(R_('circles')) + row(R_('loans'))) +
     card(row(R_('salary')) + row(R_('notes'))) +
     `<div class="small">Categories, tags, your AI key and the look you chose always stay. A backup is saved automatically first, and you can undo right after.</div>
+    <button class="btn tonal" data-act="open" data-r="explainPage">Check my numbers first (deletes nothing)</button>
     <button class="btn filled danger" data-act="fresh-go" ${Object.values(o).some(Boolean) ? '' : 'disabled'}>Start over with these choices</button>
     <button class="btn tonal" data-act="fresh-fix">I already started over: fix this month's balance, salary and payments</button>
     <button class="btn text danger" data-act="fresh-full">Delete absolutely everything instead</button></main>`;
@@ -2756,11 +2761,13 @@ function explainPage() {
     }).join('');
     const sign = x.amount > 0.004 ? '+' : x.amount < -0.004 ? '−' : '';
     const summary = `<div class="eline"><span class="grow"><span>${esc(x.title)}</span>${items.length ? ' ▸' : ''}${x.note ? `<div class="small">${esc(x.note)}</div>` : ''}</span><b><bdi dir="ltr">${x.bold ? '' : sign}${money(Math.abs(x.amount))} ${esc(cur)}</bdi></b></div>`;
-    return items.length ? `<details class="line"><summary>${summary}</summary><div class="inset">${rows}</div></details>` : summary;
+    const fix = { 'Balance you started with': 'edit-balance', 'Money in my account': 'edit-balance', 'Money from before this month': 'edit-balance', 'Salary still expected': 'open|income', 'In my piggy bank': 'open|piggyPage', "Gold at today's price": 'open|currencyPage' }[x.title];
+    const fixBtn = fix ? `<button class="btn tonal" ${fix.startsWith('open|') ? `data-act="open" data-r="${fix.slice(5)}"` : `data-act="${fix}"`}>Edit</button>` : '';
+    return items.length ? `<details class="line"><summary>${summary}</summary><div class="inset">${rows}${fixBtn}</div></details>` : summary + fixBtn;
   };
   const section = (title, total, lines, note) => card(`${label(title)}<div class="big-n">${money(total)} ${esc(cur)}</div><div class="small">${note}</div><div class="gap8"></div>${lines.map(line).join('')}`);
   return topbar('Where the balance comes from') + `<main class="page">
-    <div class="small">Open a line to see its entries. Tap an entry to edit it.</div>
+    <div class="small">Open a line to see its entries. Tap an entry, or Edit, to change it.</div>
     ${section('Available', e.available, e.availableLines, 'What remains for this month after spending, commitments and money set aside.')}
     ${section('Everything I own', e.mine, e.mineLines, 'Your account, piggy bank and gold. Balance corrections are separate from income and spending.')}
     <button class="btn filled wide" data-act="edit-balance">Correct my real balance</button>

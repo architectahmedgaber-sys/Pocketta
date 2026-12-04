@@ -39,11 +39,11 @@ R.finishFreshStart(6000, true, 0);
 assert.equal(R.data.installments[0].paid, 0, 'this month installment is unpaid again (was ' + before + ')');
 assert.equal(R.data.bills[0].nextDue, cyc.start, 'monthly bill due again this month');
 let total = Object.values(R.balances()).reduce((a, v) => a + v, 0);
-assert.ok(Math.abs(total - 6000) < 0.011, 'balance is exactly what he typed: ' + total);
+assert.ok(Math.abs(total - 16000) < 0.011, 'left from last month 6000 + salary 10000: ' + total);
 let h = R.home();
-assert.equal(h.salaryExpected, 0, 'salary counted once, inside the 6000');
+assert.equal(h.salaryExpected, 0, 'salary counted once');
 assert.ok(h.budget.committed >= 500 + 300 - 0.01, 'installment and bill count as commitments: ' + h.budget.committed);
-assert.ok(Math.abs(h.budget.left - (6000 - h.budget.committed)) < 1, 'available = 6000 - commitments, got ' + h.budget.left);
+assert.ok(Math.abs(h.budget.left - (16000 - h.budget.committed)) < 1, 'available = 16000 - commitments, got ' + h.budget.left);
 assert.equal(R.S().reconciles.at(-1).kind, 'MATCH');
 
 // Salary still coming: not recorded, not added to the 6000, and ensureSalary does not post it by itself.
@@ -60,7 +60,7 @@ total = Object.values(R.balances()).reduce((a, v) => a + v, 0);
 assert.ok(Math.abs(total - 6000) < 0.011, 'still 6000: ' + total);
 
 // Wiping everything on the list.
-R.freshStart({ txns: true, goals: true, installments: true, bills: true, circles: true, loans: true, salary: true, notes: true });
+R.freshStart({ txns: true, goals: true, piggy: true, gold: true, reserves: true, limits: true, history: true, installments: true, bills: true, circles: true, loans: true, salary: true, notes: true });
 assert.equal(R.data.installments.length + R.data.bills.length + R.data.circles.length, 0);
 assert.equal(R.S().salary, 0);
 
@@ -75,11 +75,11 @@ R.finishFreshStart(0, false, 1);
 R.saveTxn({ type: 'INCOME', amount: 10000, currency: 'EGP', rate: 1, epochDay: today, note: 'مرتب', categoryId: R.categoryNamed('Salary', 'INCOME') });
 R.data.installments[0].firstDue = C.cycleFor(today, 1).start; R.data.installments[0].paid = 1;
 R.finishFreshStart(6000, true, 0);
-assert.equal(R.data.txns.filter((t) => t.type === 'INCOME').length, 1, 'salary not doubled');
+assert.equal(R.data.txns.filter((t) => t.type === 'INCOME' && t.source !== 'OPENING').length, 1, 'salary not doubled');
 assert.equal(R.data.installments[0].paid, 0);
 const hh = R.home();
-assert.ok(Math.abs(hh.budget.left - (6000 - hh.budget.committed)) < 1, 'available = 6000 - commitments: ' + hh.budget.left);
-assert.ok(Math.abs(Object.values(R.balances()).reduce((a, v) => a + v, 0) - 6000) < 0.011);
+assert.ok(Math.abs(hh.budget.left - (16000 - hh.budget.committed)) < 1, 'available = 16000 - commitments: ' + hh.budget.left);
+assert.ok(Math.abs(Object.values(R.balances()).reduce((a, v) => a + v, 0) - 16000) < 0.011);
 console.log('fresh-start 2 ok');
 
 // A loan repayment ticked this month goes back to unpaid too.
@@ -113,9 +113,58 @@ console.log('fresh-start 3 ok');
   assert.equal(total(), 6000); assert.equal(R.data.installments[0].paid, 3);
   assert.equal(R.data.txns.filter((t) => t.source === 'INSTALLMENT').length, 1, 'the paid payment shows in the month');
   const g = R.home(); assert.equal(Math.round(g.budget.left), 6000, 'nothing more comes off');
-  // Not paid yet: 6000 in hand, the installment comes off as a commitment.
+  // Not paid yet: 6000 left from last month + salary 37000, the installment comes off as a commitment.
   R.finishFreshStart(6000, true, R.FRESH_UNPAID);
-  assert.equal(total(), 6000); assert.equal(R.data.installments[0].paid, 2);
-  assert.equal(Math.round(R.home().budget.left), 1000);
+  assert.equal(total(), 43000); assert.equal(R.data.installments[0].paid, 2);
+  assert.equal(Math.round(R.home().budget.left), 38000);
   console.log('fresh-start 4 ok');
+}
+
+// Repeating the flow must pay the gam'eya (and everything else) exactly once a month.
+{
+  R.freshStart({ ...R.FRESH_USUAL });
+  const cy = C.cycleFor(today, 1);
+  R.data.installments = []; R.data.bills = []; R.data.loans = []; R.data.loanInstallments = [];
+  R.data.circles = [{ id: 8001, name: 'Gam', share: 1000, months: 10, myTurn: 7, paid: 1, firstDue: cy.start, payoutReceived: false, walletId: null, remindDays: 1 }];
+  R.data.installments = [{ id: 8002, name: 'Phone', type: 'x', amount: 500, total: 12, paid: 1, firstDue: cy.start, remindDays: 1 }];
+  const n = (src) => R.data.txns.filter((t) => t.source === src && cy.contains(t.epochDay)).length;
+  for (const mode of [R.FRESH_PAID_NOW, R.FRESH_PAID_NOW, R.FRESH_PAID_FROM_START, R.FRESH_PAID_FROM_START, R.FRESH_PAID_NOW]) {
+    R.finishFreshStart(6000, true, mode);
+    assert.equal(n('CIRCLE'), 1, 'one gam\'eya record after mode ' + mode);
+    assert.equal(n('INSTALLMENT'), 1, 'one installment record after mode ' + mode);
+    assert.equal(R.data.circles[0].paid, 1); assert.equal(R.data.installments[0].paid, 1);
+  }
+  // Duplicates already made by earlier runs are cleaned.
+  for (let k = 0; k < 3; k++) R.data.txns.push({ id: 90000 + k, type: 'EXPENSE', amount: 1000, currency: 'EGP', rate: 1, walletId: R.data.wallets[0].id, categoryId: null, note: 'Gam share', epochDay: cy.start, source: 'CIRCLE', sourceId: 8001, createdAt: 0 });
+  assert.equal(n('CIRCLE'), 4);
+  R.finishFreshStart(6000, true, R.FRESH_PAID_NOW);
+  assert.equal(n('CIRCLE'), 1, 'duplicates removed');
+  assert.equal(Math.round(Object.values(R.balances()).reduce((a, v) => a + v, 0)), 6000);
+  // Unpaid then paid again still gives exactly one.
+  R.finishFreshStart(6000, true, R.FRESH_UNPAID);
+  assert.equal(n('CIRCLE'), 0); assert.equal(R.data.circles[0].paid, 0);
+  R.finishFreshStart(6000, true, R.FRESH_PAID_NOW);
+  assert.equal(n('CIRCLE'), 0, 'nothing is marked paid after "not paid", so nothing is written');
+  console.log('fresh-start 5 ok');
+}
+
+// Screenshot numbers: paid commitments 44,049, typed balance 6,240. Nothing is "left from last month", repeating changes nothing.
+{
+  R.freshStart({ ...R.FRESH_USUAL });
+  R.setSetting('salary', 0);
+  const cy = C.cycleFor(today, 1);
+  R.data.bills = []; R.data.loans = []; R.data.loanInstallments = [];
+  R.data.installments = [{ id: 8101, name: 'valU', type: 'x', amount: 30000, total: 12, paid: 1, firstDue: cy.start, remindDays: 1 }];
+  R.data.circles = [{ id: 8102, name: 'Gam', share: 14049, months: 10, myTurn: 9, paid: 1, firstDue: cy.start, payoutReceived: false, walletId: null, remindDays: 1 }];
+  const total = () => Math.round(Object.values(R.balances()).reduce((a, v) => a + v, 0));
+  for (let k = 0; k < 3; k++) {
+    R.finishFreshStart(6240, false, R.FRESH_PAID_NOW);
+    assert.equal(R.cashBefore(cy.start), 0, 'Left from last month is 0');
+    assert.equal(total(), 6240, 'balance is what he typed');
+    const paid = R.data.txns.filter((t) => ['INSTALLMENT', 'CIRCLE'].includes(t.source) && cy.contains(t.epochDay)).reduce((a, t) => a + t.amount, 0);
+    assert.equal(paid, 44049, 'commitments paid once');
+    const start = R.data.txns.filter((t) => t.source === 'OPENING');
+    assert.equal(start.length, 1); assert.equal(start[0].amount, 50289, 'month starts with 6,240 + 44,049');
+  }
+  console.log('fresh-start 6 ok');
 }

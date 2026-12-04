@@ -153,6 +153,15 @@ private fun TextButton2(text: String, onClick: () -> Unit) {
     androidx.compose.material3.OutlinedButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) { Text(text) }
 }
 
+/** Where a line without entries can be changed: the real balance, the salary setup, the piggy bank or gold. */
+private fun lineFix(label: String): String? = when (label) {
+    "Balance you started with", "Money in my account", "Money from before this month" -> "balance"
+    "Salary still expected", "Salary not received yet" -> "income"
+    "In my piggy bank" -> "piggy"
+    "Gold at today's price" -> "gold"
+    else -> null
+}
+
 /** One line of a log. A line with entries opens when tapped. */
 @Composable
 private fun LogLine(l: ExLine, nav: Nav, highlight: Boolean = false) {
@@ -168,6 +177,18 @@ private fun LogLine(l: ExLine, nav: Nav, highlight: Boolean = false) {
             val c = if (l.bold) Color.Unspecified else if (l.amount > 0.004) Good else if (l.amount < -0.004) MaterialTheme.colorScheme.error else Color.Unspecified
             Text(if (l.bold) two(l.amount) else signed(l.amount), color = c, fontWeight = FontWeight.Medium)
         }
+        val fix = lineFix(l.label)
+        if (fix != null) androidx.compose.material3.OutlinedButton(
+            onClick = {
+                when (fix) {
+                    "balance" -> nav.open(Route.Wealth)
+                    "income" -> nav.open(Route.Income)
+                    "piggy" -> nav.open(Route.Piggy)
+                    "gold" -> nav.open(Route.Currencies)
+                }
+            },
+            modifier = Modifier.padding(top = 6.dp),
+        ) { Text("Edit") }
         if (open) for (i in l.items.take(60)) ItemRow(i, nav)
         if (open && l.items.size > 60) Text("Showing the first 60", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
