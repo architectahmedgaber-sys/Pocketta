@@ -273,6 +273,7 @@ class Repo private constructor(private val app: Context) {
         db.withTransaction {
             val raw = db.openHelper.writableDatabase
             if (o.txns) { raw.execSQL("DELETE FROM txns"); raw.execSQL("UPDATE wallets SET opening = 0") }
+            if (o.limits) raw.execSQL("UPDATE categories SET monthlyLimit = 0")
             if (o.installments) raw.execSQL("DELETE FROM installments")
             if (o.bills) raw.execSQL("DELETE FROM bills")
             if (o.circles) raw.execSQL("DELETE FROM circles")

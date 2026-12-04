@@ -55,5 +55,15 @@ object ArabicWords143 {
         "Money you have this month" to "الفلوس اللي معاك الشهر ده",
         "Money you have now, before salary (0 if nothing)" to "الفلوس اللي معاك دلوقتي قبل المرتب (0 لو مفيش)",
         "It is added on top of this money." to "بتتضاف فوق الفلوس دي.",
+        "Goals" to "الأهداف",
+        "Piggy bank" to "الحصالة",
+        "Gold" to "الذهب",
+        "What you bought and saved" to "اللي اشتريته وحوشته",
+        "Reserved money" to "الفلوس المحجوزة",
+        "Money you set aside by hand" to "الفلوس اللي حجزتها بإيدك",
+        "Category limits" to "حدود الأقسام",
+        "The categories stay, only their monthly limits go" to "الأقسام بتفضل، والحدود الشهرية بس هي اللي بتتمسح",
+        "Saved history" to "السجل المحفوظ",
+        "Wealth history and saved prices" to "سجل الثروة والأسعار المحفوظة",
     )
 }

@@ -60,7 +60,7 @@ total = Object.values(R.balances()).reduce((a, v) => a + v, 0);
 assert.ok(Math.abs(total - 6000) < 0.011, 'still 6000: ' + total);
 
 // Wiping everything on the list.
-R.freshStart({ txns: true, goals: true, installments: true, bills: true, circles: true, loans: true, salary: true, notes: true });
+R.freshStart({ txns: true, goals: true, piggy: true, gold: true, reserves: true, limits: true, history: true, installments: true, bills: true, circles: true, loans: true, salary: true, notes: true });
 assert.equal(R.data.installments.length + R.data.bills.length + R.data.circles.length, 0);
 assert.equal(R.S().salary, 0);
 

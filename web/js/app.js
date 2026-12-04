@@ -219,7 +219,12 @@ function confirmSheet(title, text, yes, onYes) {
 
 const FRESH_ROWS = [
   ['txns', 'Spending and income', 'Spending, income and old balances', 'Every record, the starting balance, corrections and month-end notes'],
-  ['goals', 'Goals and piggy bank', 'Goals, piggy bank, gold and reserved money', ''],
+  ['goals', 'Goals', 'Goals', ''],
+  ['piggy', 'Piggy bank', 'Piggy bank', ''],
+  ['gold', 'Gold', 'Gold', 'What you bought and saved'],
+  ['reserves', 'Reserved money', 'Reserved money', 'Money you set aside by hand'],
+  ['limits', 'Category limits', 'Category limits', 'The categories stay, only their monthly limits go'],
+  ['history', 'Saved history', 'Saved history', 'Wealth history and saved prices'],
   ['installments', 'Installments', 'Installments', 'Kept with how many you have paid'],
   ['bills', 'Bills', 'Bills and subscriptions', ''],
   ['circles', "Gam'eya", "Gam'eya", ''],
@@ -248,7 +253,7 @@ function freshStartPage() {
   const R_ = (k) => FRESH_ROWS.find((r) => r[0] === k);
   return topbar('Start over') + `<main class="page form">
     <p>Tick what you want deleted. Whatever you leave unticked stays exactly as it is.</p>` +
-    card(row(R_('txns')) + row(R_('goals'))) +
+    card(row(R_('txns')) + row(R_('goals')) + row(R_('piggy')) + row(R_('gold')) + row(R_('reserves')) + row(R_('limits')) + row(R_('history'))) +
     card(label('Commitments') + row(R_('installments')) + row(R_('bills')) + row(R_('circles')) + row(R_('loans'))) +
     card(row(R_('salary')) + row(R_('notes'))) +
     `<div class="small">Categories, tags, your AI key and the look you chose always stay. A backup is saved automatically first, and you can undo right after.</div>

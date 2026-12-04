@@ -1,5 +1,14 @@
 // Generated from the Android app's Arabic words (ArabicWords.kt). Extra web-only words are in i18n.js.
 export const DICT = {
+"Goals": "الأهداف",
+"Piggy bank": "الحصالة",
+"What you bought and saved": "اللي اشتريته وحوشته",
+"Reserved money": "الفلوس المحجوزة",
+"Money you set aside by hand": "الفلوس اللي حجزتها بإيدك",
+"Category limits": "حدود الأقسام",
+"The categories stay, only their monthly limits go": "الأقسام بتفضل، والحدود الشهرية بس هي اللي بتتمسح",
+"Saved history": "السجل المحفوظ",
+"Wealth history and saved prices": "سجل الثروة والأسعار المحفوظة",
 "Money you have this month": "الفلوس اللي معاك الشهر ده",
 "Money you have now, before salary (0 if nothing)": "الفلوس اللي معاك دلوقتي قبل المرتب (0 لو مفيش)",
 "It is added on top of this money.": "بتتضاف فوق الفلوس دي.",

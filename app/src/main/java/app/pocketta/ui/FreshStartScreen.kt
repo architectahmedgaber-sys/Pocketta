@@ -64,7 +64,12 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                 Text("Tick what you want deleted. Whatever you leave unticked stays exactly as it is.", style = MaterialTheme.typography.bodyMedium)
                 SectionCard {
                     Pick("Spending, income and old balances", "Every record, the starting balance, corrections and month-end notes", o.txns) { o = o.copy(txns = it) }
-                    Pick("Goals, piggy bank, gold and reserved money", null, o.goals) { o = o.copy(goals = it) }
+                    Pick("Goals", null, o.goals) { o = o.copy(goals = it) }
+                    Pick("Piggy bank", null, o.piggy) { o = o.copy(piggy = it) }
+                    Pick("Gold", "What you bought and saved", o.gold) { o = o.copy(gold = it) }
+                    Pick("Reserved money", "Money you set aside by hand", o.reserves) { o = o.copy(reserves = it) }
+                    Pick("Category limits", "The categories stay, only their monthly limits go", o.limits) { o = o.copy(limits = it) }
+                    Pick("Saved history", "Wealth history and saved prices", o.history) { o = o.copy(history = it) }
                 }
                 SectionCard {
                     Label("Commitments")
@@ -156,7 +161,7 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
 }
 
 private fun items(o: FreshStart.Options, wiped: Boolean, lang: String): String = listOf(
-    "Spending and income" to o.txns, "Goals and piggy bank" to o.goals, "Installments" to o.installments, "Bills" to o.bills,
+    "Spending and income" to o.txns, "Goals" to o.goals, "Piggy bank" to o.piggy, "Gold" to o.gold, "Reserved money" to o.reserves, "Category limits" to o.limits, "Saved history" to o.history, "Installments" to o.installments, "Bills" to o.bills,
     "Gam'eya" to o.circles, "Loans" to o.loans, "Salary setup" to o.salary, "Miqrish notes" to o.notes,
 ).filter { it.second == wiped }.joinToString("، ".takeIf { lang == "AR" } ?: ", ") { Tr.t(it.first, lang) }
 

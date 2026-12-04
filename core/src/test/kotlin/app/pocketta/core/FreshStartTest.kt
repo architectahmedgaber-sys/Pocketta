@@ -16,13 +16,13 @@ class FreshStartTest {
     }
 
     @Test fun nothingTickedClearsNothing() {
-        val o = FreshStart.Options(false, false, false, false, false, false, false, false)
+        val o = FreshStart.Options(txns = false, goals = false, piggy = false, gold = false, reserves = false, limits = false, history = false, installments = false, bills = false, circles = false, loans = false, salary = false, notes = false)
         assertFalse(o.anything)
         assertEquals(emptySet<String>(), FreshStart.settingKeys(o))
     }
 
     @Test fun salaryBoxClearsSalaryKeysOnly() {
-        val o = FreshStart.Options(false, false, false, false, false, false, true, false)
+        val o = FreshStart.Options(txns = false, goals = false, piggy = false, gold = false, reserves = false, limits = false, history = false, installments = false, bills = false, circles = false, loans = false, salary = true, notes = false)
         assertEquals(FreshStart.SALARY_KEYS.toSet(), FreshStart.settingKeys(o))
     }
 

@@ -199,12 +199,16 @@ export function wipe() { const { theme, lang } = data.settings; data = empty(); 
 
 /** Same lists as FreshStart.kt (core). Web-only alert flags are added to the first list. */
 export const FRESH_TXN_KEYS = ['reconciles', 'carries', 'monthEndDone', 'monthEndDismissed', 'wealthHistory', 'paceAlert', 'leakAlert', 'limitAlerted', 'limitDismissed', 'overAlert', 'riseAlerted', 'repeatDismissed', 'exceptionalDismissed', 'smsSeen', 'piggyAutoDone', 'salaryHeld'];
-export const FRESH_GOAL_KEYS = ['goalName', 'goalAmount', 'goalSaved', 'goals', 'piggy', 'piggyTarget', 'piggyAuto', 'piggyAutoPct', 'goldBuys', 'reserves'];
+export const FRESH_GOAL_KEYS = ['goalName', 'goalAmount', 'goalSaved', 'goals'];
+export const FRESH_PIGGY_KEYS = ['piggy', 'piggyTarget', 'piggyAuto', 'piggyAutoPct', 'piggyAutoDone'];
+export const FRESH_GOLD_KEYS = ['goldBuys'];
+export const FRESH_RESERVE_KEYS = ['reserves'];
+export const FRESH_HISTORY_KEYS = ['wealthHistory', 'priceLog'];
 export const FRESH_SALARY_KEYS = ['salary', 'salaryDay', 'salaryWallet', 'salarySteps', 'savingsPerMonth', 'livingBase', 'livingOverrides', 'household'];
 /** The usual choice: wipe spending and old balances, keep installments, bills, gam'eya, loans and salary. true = wipe. */
-export const FRESH_USUAL = { txns: true, goals: true, installments: false, bills: false, circles: false, loans: false, salary: false, notes: false };
+export const FRESH_USUAL = { txns: true, goals: true, piggy: true, gold: true, reserves: true, limits: false, history: true, installments: false, bills: false, circles: false, loans: false, salary: false, notes: false };
 export function freshKeys(o) {
-  return [...(o.txns ? FRESH_TXN_KEYS : []), ...(o.goals ? FRESH_GOAL_KEYS : []), ...(o.salary ? FRESH_SALARY_KEYS : [])];
+  return [...(o.txns ? FRESH_TXN_KEYS : []), ...(o.goals ? FRESH_GOAL_KEYS : []), ...(o.piggy ? FRESH_PIGGY_KEYS : []), ...(o.gold ? FRESH_GOLD_KEYS : []), ...(o.reserves ? FRESH_RESERVE_KEYS : []), ...(o.history ? FRESH_HISTORY_KEYS : []), ...(o.salary ? FRESH_SALARY_KEYS : [])];
 }
 export const FRESH_COPY_KEY = 'pocketta-fresh-backup';
 /** A copy of everything, kept in this browser until the next fresh start. Returns the JSON text (the app also offers it as a file). */
@@ -221,6 +225,7 @@ export function restoreFreshBackup() {
 export function freshStart(o) {
   const d = data, def = JSON.parse(JSON.stringify(DEFAULT_SETTINGS));
   if (o.txns) { d.txns = []; for (const w of d.wallets) w.opening = 0; }
+  if (o.limits) for (const c of d.categories) c.monthlyLimit = 0;
   if (o.installments) d.installments = [];
   if (o.bills) d.bills = [];
   if (o.circles) d.circles = [];
