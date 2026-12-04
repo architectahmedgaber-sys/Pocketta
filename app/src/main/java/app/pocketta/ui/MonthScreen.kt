@@ -163,6 +163,12 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                 }
             }
             item {
+                var glanceCarry by remember { mutableStateOf(0.0) }
+                LaunchedEffect(offset, cycle, txns, prefs) { glanceCarry = if (offset == 0) repo.cashBefore(prefs, cycle.start.toEpochDay()) else 0.0 }
+                MonthGlanceCard(glanceOf(timeline, txns, prefs, cycle, glanceCarry), cycle, prefs, repo, current = offset == 0, modifier = Modifier.padding(horizontal = 16.dp))
+                Gap()
+            }
+            item {
                 // The month in layers: what was really spent, the fixed commitments, what is reserved, and what is still free.
                 val reservedNow = homeState?.reserved ?: 0.0
                 val freeNow = homeState?.free ?: 0.0

@@ -431,3 +431,31 @@ export function unusualCheck(amount, day, perDay) {
   const times = amount / rate;
   return times >= UNUSUAL_TIMES ? { times, usualDay: rate } : null;
 }
+
+// ---- Month at a glance (mirrors core/.../MonthGlance.kt) ----
+export const GAMEYA_SUB = "Gam'eya payout";
+/** items: the month's commitment rows. otherIncome: income already received that is not salary, gam'eya or piggy bank money. */
+export function monthGlance(items, otherIncome, livingSpent, livingBudget, carry = 0) {
+  let salaryIn = 0, salaryOut = 0, gamIn = 0, gamOut = 0, extOut = 0;
+  for (const i of items) {
+    if (!i.incoming) continue;
+    if (String(i.sub).startsWith(GAMEYA_SUB)) { if (i.paid) gamIn += i.amount; else gamOut += i.amount; }
+    else if (i.kind === 'INCOME') { if (i.paid) salaryIn += i.amount; else salaryOut += i.amount; }
+    else if (i.kind === 'LOAN' && !i.paid) extOut += i.amount;
+  }
+  const commits = items.filter((i) => !i.incoming);
+  const g = {
+    salary: { received: salaryIn, expected: salaryOut, total: salaryIn + salaryOut },
+    gameya: { received: gamIn, expected: gamOut, total: gamIn + gamOut },
+    external: { received: otherIncome, expected: extOut, total: otherIncome + extOut },
+    commitments: commits.reduce((a, i) => a + i.amount, 0),
+    commitmentsLeft: commits.filter((i) => !i.paid).reduce((a, i) => a + i.amount, 0),
+    livingSpent, livingBudget, carry: Math.max(carry, 0),
+  };
+  g.income = g.carry + g.salary.total + g.gameya.total + g.external.total;
+  g.livingCounted = Math.max(livingSpent, livingBudget);
+  g.left = g.income - g.commitments - g.livingCounted;
+  g.monthOnly = g.left - g.carry;
+  g.livingLevel = livingBudget <= 0 || livingSpent <= livingBudget * 0.8 ? 'ok' : livingSpent > livingBudget ? 'over' : 'near';
+  return g;
+}

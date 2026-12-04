@@ -555,3 +555,9 @@ details.line > summary::-webkit-details-marker { display: none; }
 .eitem { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 56px; margin-top: 6px; padding: 8px 8px 8px 14px; border: 0; border-radius: 14px; background: var(--variant); color: inherit; font: inherit; text-align: start; }
 .eitem b { white-space: nowrap; }
 .epill { min-width: 56px; min-height: 40px; display: inline-flex; align-items: center; justify-content: center; border-radius: 20px; padding: 0 14px; background: var(--primary); color: var(--on-primary, #fff); font-weight: 600; }
+
+/* Month at a glance */
+.glance-big { font-size: 30px; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.glance-hero, .glance-end { margin-top: 10px; padding: 12px 14px; border-radius: 16px; }
+.glance-hero { background: var(--surface-variant, rgba(127,127,127,.12)); cursor: pointer; }
+.glance-end { border: 1px solid var(--outline-v, rgba(127,127,127,.3)); }
