@@ -40,5 +40,12 @@ object ArabicWords143 {
         "This month's installments and bills are already paid" to "أقساط وفواتير الشهر ده اتدفعت فعلًا",
         "Tick only if this balance is after paying them. Unticked, they come off what is left." to "علّم بس لو الرصيد ده بعد ما دفعتها. من غير علامة، بتتخصم من اللي فاضل.",
         "I already started over: fix this month's balance, salary and payments" to "أنا بدأت من الأول قبل كده: صلّح رصيد الشهر ده والمرتب والدفعات",
+        "This month's installments and bills" to "أقساط وفواتير الشهر ده",
+        "Not paid yet" to "لسه ما اتدفعتش",
+        "They come off what is left." to "بتتخصم من اللي معاك.",
+        "Paid, and my balance is what I hold now" to "اتدفعت، ورصيدي هو اللي معايا دلوقتي",
+        "Nothing more comes off." to "مفيش خصم تاني.",
+        "Paid, and my balance is from before the salary and the payments" to "اتدفعت، ورصيدي من قبل المرتب والدفع",
+        "The salary is added and the payments come off it." to "بيتضاف المرتب وبتتخصم الدفعات منه.",
     )
 }

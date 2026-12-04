@@ -35,7 +35,7 @@ const cyc = C.cycleFor(today, R.S().cycleStart || 1);
 R.data.installments[0].firstDue = cyc.start; R.data.installments[0].paid = 1; // this month's payment was ticked
 R.data.bills[0].nextDue = C.addMonths(cyc.start, 1, 1); R.data.bills[0].anchorDay = 1; // this month's bill was ticked
 const before = R.data.installments[0].paid;
-R.finishFreshStart(6000, true, false);
+R.finishFreshStart(6000, true, 0);
 assert.equal(R.data.installments[0].paid, 0, 'this month installment is unpaid again (was ' + before + ')');
 assert.equal(R.data.bills[0].nextDue, cyc.start, 'monthly bill due again this month');
 let total = Object.values(R.balances()).reduce((a, v) => a + v, 0);
@@ -47,13 +47,13 @@ assert.ok(Math.abs(h.budget.left - (6000 - h.budget.committed)) < 1, 'available 
 assert.equal(R.S().reconciles.at(-1).kind, 'MATCH');
 
 // Salary still coming: not recorded, not added to the 6000, and ensureSalary does not post it by itself.
-R.finishFreshStart(6000, false, true);
+R.finishFreshStart(6000, false, 1);
 R.ensureSalary();
 assert.equal(R.data.txns.filter((t) => t.source === 'SALARY').length, 0);
 total = Object.values(R.balances()).reduce((a, v) => a + v, 0);
 assert.ok(Math.abs(total - 6000) < 0.011, 'still 6000: ' + total);
 assert.equal(R.home().salaryExpected, 10000, 'salary still coming is shown as expected');
-R.finishFreshStart(6000, true, true); // changed his mind: salary arrived
+R.finishFreshStart(6000, true, 1); // changed his mind: salary arrived
 assert.equal(R.data.txns.filter((t) => t.source === 'SALARY').length, 1);
 assert.equal(R.home().salaryExpected, 0);
 total = Object.values(R.balances()).reduce((a, v) => a + v, 0);
@@ -71,10 +71,10 @@ console.log('fresh-start ok');
 
 // Ahmed typed 0 as balance and then his salary by hand: fixing the month must not add the salary a second time.
 R.freshStart({ ...R.FRESH_USUAL });
-R.finishFreshStart(0, false, true);
+R.finishFreshStart(0, false, 1);
 R.saveTxn({ type: 'INCOME', amount: 10000, currency: 'EGP', rate: 1, epochDay: today, note: 'مرتب', categoryId: R.categoryNamed('Salary', 'INCOME') });
 R.data.installments[0].firstDue = C.cycleFor(today, 1).start; R.data.installments[0].paid = 1;
-R.finishFreshStart(6000, true, false);
+R.finishFreshStart(6000, true, 0);
 assert.equal(R.data.txns.filter((t) => t.type === 'INCOME').length, 1, 'salary not doubled');
 assert.equal(R.data.installments[0].paid, 0);
 const hh = R.home();
@@ -85,7 +85,35 @@ console.log('fresh-start 2 ok');
 // A loan repayment ticked this month goes back to unpaid too.
 R.data.loans.push({ id: 9001, person: 'Sara', direction: 'BORROWED', amount: 1200, repaid: 400, epochDay: today - 60, dueDay: today, note: '', closed: false, recordedIncome: false, scheduleType: 'INSTALLMENTS', countInBudget: true });
 R.data.loanInstallments.push({ id: 9002, loanId: 9001, dueDay: today, amount: 400, paidAmount: 400, paidDay: today, walletId: null });
-R.finishFreshStart(6000, true, false);
+R.finishFreshStart(6000, true, 0);
 assert.equal(R.data.loans.find((l) => l.id === 9001).repaid, 0);
 assert.equal(R.data.loanInstallments.find((r) => r.id === 9002).paidAmount, 0);
 console.log('fresh-start 3 ok');
+
+// Ahmed's numbers: salary 37000, installment 5000 paid this month (due this month), balance typed 0 then 6000.
+{
+  R.freshStart({ ...R.FRESH_USUAL });
+  R.setSetting('salary', 37000); R.setSetting('salaryDay', 1);
+  R.data.bills = []; R.data.circles = []; R.data.loans = []; R.data.loanInstallments = [];
+  const cy = C.cycleFor(today, 1);
+  R.data.installments = [{ id: 7001, name: 'A', type: 'x', amount: 5000, total: 12, paid: 3, firstDue: C.addMonths(cy.start, -2, 1), remindDays: 1 }]; // Oct, Nov, Dec paid
+  const total = () => Math.round(Object.values(R.balances()).reduce((a, v) => a + v, 0));
+  // Paid, balance is from before the salary and the payments: 0 + 37000 - 5000.
+  R.finishFreshStart(0, true, R.FRESH_PAID_FROM_START);
+  assert.equal(total(), 32000); assert.equal(R.data.installments[0].paid, 3, 'still counted paid, now with a record');
+  assert.equal(R.data.txns.filter((t) => t.source === 'INSTALLMENT').length, 1);
+  assert.equal(Math.round(R.home().budget.left), 32000);
+  // Same with 6000: 6000 + 37000 - 5000.
+  R.data.txns = R.data.txns.filter((t) => t.source !== 'INSTALLMENT' && t.source !== 'SALARY'); R.data.installments[0].paid = 3;
+  R.finishFreshStart(6000, true, R.FRESH_PAID_FROM_START);
+  assert.equal(total(), 38000); assert.equal(R.data.txns.filter((t) => t.source === 'INSTALLMENT').length, 1);
+  // Paid and the balance is what is in hand now: nothing more comes off, salary not added on top.
+  R.data.txns = []; R.data.installments[0].paid = 3;
+  R.finishFreshStart(6000, true, R.FRESH_PAID_NOW);
+  assert.equal(total(), 6000); assert.equal(R.data.installments[0].paid, 3);
+  // Not paid yet: 6000 in hand, the installment comes off as a commitment.
+  R.finishFreshStart(6000, true, R.FRESH_UNPAID);
+  assert.equal(total(), 6000); assert.equal(R.data.installments[0].paid, 2);
+  assert.equal(Math.round(R.home().budget.left), 1000);
+  console.log('fresh-start 4 ok');
+}
