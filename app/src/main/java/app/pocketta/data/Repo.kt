@@ -309,14 +309,30 @@ class Repo private constructor(private val app: Context) {
         val cycle = CycleMath.cycleFor(today, p.cycleStart)
         val cStart = cycle.start.toEpochDay(); val cNext = cycle.nextStart.toEpochDay()
         val replayInst = HashMap<Long, Int>(); val replayCircle = HashMap<Long, Int>(); val replayBill = ArrayList<Long>()
+        val origInst = HashMap<Long, Int>(); val origCircle = HashMap<Long, Int>(); val origBill = HashMap<Long, Long>()
+        fun cycleRecords(source: String, id: Long) = dao.allTxns().filter { it.type == TxType.EXPENSE && it.source == source && it.sourceId == id && it.epochDay in cStart until cNext }
+        // Repeating this flow must not pay anything twice: an installment, gam'eya share or monthly bill is recorded once per month.
+        // Records beyond the number of due dates in this month (left by earlier runs) are removed first.
+        for (i in dao.installments()) {
+            val plan = InstallmentPlan(i.amount, i.total, i.paid, LocalDate.ofEpochDay(i.firstDue))
+            val allowed = (0 until i.total).count { plan.dueOf(it).toEpochDay() in cStart until cNext }
+            cycleRecords(Source.INSTALLMENT, i.id).sortedBy { it.id }.drop(allowed.coerceAtLeast(1)).forEach { dao.deleteTxn(it) }
+        }
+        for (c in dao.circles()) {
+            val plan = InstallmentPlan(c.share, c.months, c.paid, LocalDate.ofEpochDay(c.firstDue))
+            val skip = Circle(c.share, c.months, c.myTurn, c.paid, LocalDate.ofEpochDay(c.firstDue)).skip
+            val allowed = (0 until c.months).count { it != skip && plan.dueOf(it).toEpochDay() in cStart until cNext }
+            cycleRecords(Source.CIRCLE, c.id).sortedBy { it.id }.drop(allowed.coerceAtLeast(1)).forEach { dao.deleteTxn(it) }
+        }
+        for (b in dao.bills()) if (b.frequency == "MONTHLY") cycleRecords(Source.BILL, b.id).sortedBy { it.id }.drop(1).forEach { dao.deleteTxn(it) }
         run {
             for (i in dao.installments()) {
                 val n = FreshStart.unpaidThisMonth(i.paid, cycle.start) { InstallmentPlan(i.amount, i.total, i.paid, LocalDate.ofEpochDay(i.firstDue)).dueOf(it) }
-                if (n != i.paid) { dao.updateInstallment(i.copy(paid = n)); replayInst[i.id] = i.paid - n }
+                if (n != i.paid) { dao.updateInstallment(i.copy(paid = n)); replayInst[i.id] = i.paid - n; origInst[i.id] = i.paid }
             }
             for (c in dao.circles()) {
                 val n = FreshStart.unpaidThisMonth(c.paid, cycle.start) { InstallmentPlan(c.share, c.months, c.paid, LocalDate.ofEpochDay(c.firstDue)).dueOf(it) }
-                if (n != c.paid) { dao.updateCircle(c.copy(paid = n)); replayCircle[c.id] = c.paid - n }
+                if (n != c.paid) { dao.updateCircle(c.copy(paid = n)); replayCircle[c.id] = c.paid - n; origCircle[c.id] = c.paid }
             }
             // Loan repayments ticked this month go back to unpaid too (the loan owes them again).
             for (r in dao.loanInstallments().filter { it.paidDay != null && it.paidDay in cStart until cNext && it.paidAmount > 0.004 }) {
@@ -325,7 +341,7 @@ class Repo private constructor(private val app: Context) {
             }
             for (b in dao.bills()) {
                 if (b.frequency != "MONTHLY") continue
-                FreshStart.unpaidBillDue(LocalDate.ofEpochDay(b.nextDue), b.anchorDay, cycle.start, cycle.nextStart)?.let { dao.updateBill(b.copy(nextDue = it.toEpochDay())); replayBill += b.id }
+                FreshStart.unpaidBillDue(LocalDate.ofEpochDay(b.nextDue), b.anchorDay, cycle.start, cycle.nextStart)?.let { dao.updateBill(b.copy(nextDue = it.toEpochDay())); replayBill += b.id; origBill[b.id] = b.nextDue }
             }
         }
         val salaryCat = categoryNamed("Salary", TxType.INCOME)
@@ -341,10 +357,28 @@ class Repo private constructor(private val app: Context) {
         }
         dao.put(SettingRow("salaryHeld", if (salaryArrived) "0" else cStart.toString()))
         suspend fun replay() {
-            for (i in dao.installments()) repeat(replayInst[i.id] ?: 0) { payInstallment(dao.installments().first { x -> x.id == i.id }) }
-            for (c in dao.circles()) repeat(replayCircle[c.id] ?: 0) { payCircle(dao.circles().first { x -> x.id == c.id }) }
-            for (id2 in replayBill) dao.bills().firstOrNull { it.id == id2 }?.let { payBill(it, day = LocalDate.ofEpochDay(it.nextDue)) }
+            // Only what has no record yet this month is written, then the paid count goes back to what it was.
+            for (i in dao.installments()) {
+                val k = replayInst[i.id] ?: continue
+                repeat((k - cycleRecords(Source.INSTALLMENT, i.id).size).coerceAtLeast(0)) { payInstallment(dao.installments().first { x -> x.id == i.id }) }
+                dao.installments().first { x -> x.id == i.id }.let { dao.updateInstallment(it.copy(paid = origInst[i.id]!!)) }
+            }
+            for (c in dao.circles()) {
+                val k = replayCircle[c.id] ?: continue
+                repeat((k - cycleRecords(Source.CIRCLE, c.id).size).coerceAtLeast(0)) { payCircle(dao.circles().first { x -> x.id == c.id }) }
+                dao.circles().first { x -> x.id == c.id }.let { dao.updateCircle(it.copy(paid = origCircle[c.id]!!)) }
+            }
+            for (id2 in replayBill) dao.bills().firstOrNull { it.id == id2 }?.let { b ->
+                if (cycleRecords(Source.BILL, id2).isNotEmpty()) dao.updateBill(b.copy(nextDue = origBill[id2]!!)) else payBill(b, day = LocalDate.ofEpochDay(b.nextDue))
+            }
         }
+        suspend fun dropRecords() {
+            // "Not paid yet": the records of what went back to unpaid are removed, so nothing is counted as both paid and due.
+            for ((id, k) in replayInst) cycleRecords(Source.INSTALLMENT, id).sortedByDescending { it.id }.take(k).forEach { dao.deleteTxn(it) }
+            for ((id, k) in replayCircle) cycleRecords(Source.CIRCLE, id).sortedByDescending { it.id }.take(k).forEach { dao.deleteTxn(it) }
+            for (id in replayBill) cycleRecords(Source.BILL, id).forEach { dao.deleteTxn(it) }
+        }
+        if (paidMode == FreshStart.UNPAID) dropRecords()
         suspend fun setOpening(): Long {
             val p2 = prefs(); val id = defaultWallet(p2); val w = dao.wallets().first { it.id == id }
             val delta = balance - walletBalance(id)

@@ -119,3 +119,31 @@ console.log('fresh-start 3 ok');
   assert.equal(Math.round(R.home().budget.left), 1000);
   console.log('fresh-start 4 ok');
 }
+
+// Repeating the flow must pay the gam'eya (and everything else) exactly once a month.
+{
+  R.freshStart({ ...R.FRESH_USUAL });
+  const cy = C.cycleFor(today, 1);
+  R.data.installments = []; R.data.bills = []; R.data.loans = []; R.data.loanInstallments = [];
+  R.data.circles = [{ id: 8001, name: 'Gam', share: 1000, months: 10, myTurn: 7, paid: 1, firstDue: cy.start, payoutReceived: false, walletId: null, remindDays: 1 }];
+  R.data.installments = [{ id: 8002, name: 'Phone', type: 'x', amount: 500, total: 12, paid: 1, firstDue: cy.start, remindDays: 1 }];
+  const n = (src) => R.data.txns.filter((t) => t.source === src && cy.contains(t.epochDay)).length;
+  for (const mode of [R.FRESH_PAID_NOW, R.FRESH_PAID_NOW, R.FRESH_PAID_FROM_START, R.FRESH_PAID_FROM_START, R.FRESH_PAID_NOW]) {
+    R.finishFreshStart(6000, true, mode);
+    assert.equal(n('CIRCLE'), 1, 'one gam\'eya record after mode ' + mode);
+    assert.equal(n('INSTALLMENT'), 1, 'one installment record after mode ' + mode);
+    assert.equal(R.data.circles[0].paid, 1); assert.equal(R.data.installments[0].paid, 1);
+  }
+  // Duplicates already made by earlier runs are cleaned.
+  for (let k = 0; k < 3; k++) R.data.txns.push({ id: 90000 + k, type: 'EXPENSE', amount: 1000, currency: 'EGP', rate: 1, walletId: R.data.wallets[0].id, categoryId: null, note: 'Gam share', epochDay: cy.start, source: 'CIRCLE', sourceId: 8001, createdAt: 0 });
+  assert.equal(n('CIRCLE'), 4);
+  R.finishFreshStart(6000, true, R.FRESH_PAID_NOW);
+  assert.equal(n('CIRCLE'), 1, 'duplicates removed');
+  assert.equal(Math.round(Object.values(R.balances()).reduce((a, v) => a + v, 0)), 6000);
+  // Unpaid then paid again still gives exactly one.
+  R.finishFreshStart(6000, true, R.FRESH_UNPAID);
+  assert.equal(n('CIRCLE'), 0); assert.equal(R.data.circles[0].paid, 0);
+  R.finishFreshStart(6000, true, R.FRESH_PAID_NOW);
+  assert.equal(n('CIRCLE'), 0, 'nothing is marked paid after "not paid", so nothing is written');
+  console.log('fresh-start 5 ok');
+}

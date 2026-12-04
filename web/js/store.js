@@ -241,10 +241,19 @@ export const FRESH_UNPAID = 0, FRESH_PAID_NOW = 1, FRESH_PAID_FROM_START = 2;
 export function finishFreshStart(balance, salaryArrived, paidMode) {
   const today = C.todayEpoch(), cycle = C.cycleFor(today, S().cycleStart);
   const replay = { inst: new Map(), circle: new Map(), bills: [] };
+  const orig = { inst: new Map(), circle: new Map(), bill: new Map() };
+  const inCycle = (d) => d >= cycle.start && d < cycle.nextStart;
+  const records = (source, id) => data.txns.filter((t) => t.type === 'EXPENSE' && t.source === source && t.sourceId === id && inCycle(t.epochDay));
+  // Repeating this flow must not pay anything twice: an installment, gam'eya share or monthly bill is recorded once per month.
+  // Records beyond the number of due dates in this month (left by earlier runs) are removed first.
+  const dropExtra = (list, keep) => { const extra = new Set(list.sort((a, b) => a.id - b.id).slice(Math.max(keep, 1))); if (extra.size) data.txns = data.txns.filter((t) => !extra.has(t)); };
+  for (const i of data.installments) { const p = C.plan(i.amount, i.total, i.paid, i.firstDue); let n = 0; for (let k = 0; k < i.total; k++) if (inCycle(p.dueOf(k))) n++; dropExtra(records('INSTALLMENT', i.id), n); }
+  for (const c of data.circles) { const p = C.plan(c.share, c.months, c.paid, c.firstDue), skip = C.circle(c).skip; let n = 0; for (let k = 0; k < c.months; k++) if (k !== skip && inCycle(p.dueOf(k))) n++; dropExtra(records('CIRCLE', c.id), n); }
+  for (const b of data.bills) if (b.frequency === 'MONTHLY') dropExtra(records('BILL', b.id), 1);
   {
-    const back = (x, amount, total, map) => { const was = x.paid; while (x.paid > 0 && C.plan(amount, total, x.paid, x.firstDue).dueOf(x.paid - 1) >= cycle.start) x.paid--; if (x.paid !== was) map.set(x.id, was - x.paid); };
-    for (const i of data.installments) back(i, i.amount, i.total, replay.inst);
-    for (const c of data.circles) back(c, c.share, c.months, replay.circle);
+    const back = (x, amount, total, map, origMap) => { const was = x.paid; while (x.paid > 0 && C.plan(amount, total, x.paid, x.firstDue).dueOf(x.paid - 1) >= cycle.start) x.paid--; if (x.paid !== was) { map.set(x.id, was - x.paid); origMap.set(x.id, was); } };
+    for (const i of data.installments) back(i, i.amount, i.total, replay.inst, orig.inst);
+    for (const c of data.circles) back(c, c.share, c.months, replay.circle, orig.circle);
     for (const r of data.loanInstallments) {
       if (r.paidDay == null || r.paidDay < cycle.start || r.paidDay >= cycle.nextStart || !((r.paidAmount || 0) > 0.004)) continue;
       const l = byId(data.loans, r.loanId);
@@ -254,7 +263,7 @@ export function finishFreshStart(balance, salaryArrived, paidMode) {
     for (const b of data.bills) {
       if (b.frequency !== 'MONTHLY' || b.nextDue < cycle.nextStart) continue;
       const prev = C.addMonths(b.nextDue, -1, b.anchorDay);
-      if (prev >= cycle.start && prev < cycle.nextStart) { b.nextDue = prev; replay.bills.push(b.id); }
+      if (prev >= cycle.start && prev < cycle.nextStart) { orig.bill.set(b.id, b.nextDue); b.nextDue = prev; replay.bills.push(b.id); }
     }
   }
   const cat = categoryNamed('Salary', 'INCOME');
@@ -270,10 +279,27 @@ export function finishFreshStart(balance, salaryArrived, paidMode) {
   const wid = defaultWallet(), w = byId(data.wallets, wid);
   const setOpening = () => { const delta = balance - walletBalance(wid); if (!X.reconMatched(delta)) w.opening += delta / rateOf(w.currency); };
   const replayAll = () => {
-    for (const i of data.installments.slice()) for (let k = replay.inst.get(i.id) || 0; k > 0; k--) payInstallment(byId(data.installments, i.id));
-    for (const c of data.circles.slice()) for (let k = replay.circle.get(c.id) || 0; k > 0; k--) payCircle(byId(data.circles, c.id));
-    for (const id of replay.bills) { const b = byId(data.bills, id); if (b) payBill(b, null, b.nextDue); }
+    // Only what has no record yet this month is written, then the paid count goes back to what it was.
+    for (const i of data.installments.slice()) {
+      const k = replay.inst.get(i.id); if (!k) continue;
+      for (let n = k - records('INSTALLMENT', i.id).length; n > 0; n--) payInstallment(byId(data.installments, i.id));
+      byId(data.installments, i.id).paid = orig.inst.get(i.id);
+    }
+    for (const c of data.circles.slice()) {
+      const k = replay.circle.get(c.id); if (!k) continue;
+      for (let n = k - records('CIRCLE', c.id).length; n > 0; n--) payCircle(byId(data.circles, c.id));
+      byId(data.circles, c.id).paid = orig.circle.get(c.id);
+    }
+    for (const id of replay.bills) { const b = byId(data.bills, id); if (!b) continue; if (records('BILL', id).length) b.nextDue = orig.bill.get(id); else payBill(b, null, b.nextDue); }
   };
+  if (paidMode === FRESH_UNPAID) {
+    // "Not paid yet": the records of what went back to unpaid are removed, so nothing is counted as both paid and due.
+    const drop = new Set();
+    for (const [id, k] of replay.inst) records('INSTALLMENT', id).sort((a, b) => b.id - a.id).slice(0, k).forEach((t) => drop.add(t));
+    for (const [id, k] of replay.circle) records('CIRCLE', id).sort((a, b) => b.id - a.id).slice(0, k).forEach((t) => drop.add(t));
+    for (const id of replay.bills) records('BILL', id).forEach((t) => drop.add(t));
+    if (drop.size) data.txns = data.txns.filter((t) => !drop.has(t));
+  }
   if (paidMode === FRESH_PAID_FROM_START) {
     setOpening();
     if (salaryArrived) ensureSalary();
