@@ -1,5 +1,12 @@
 // Generated from the Android app's Arabic words (ArabicWords.kt). Extra web-only words are in i18n.js.
 export const DICT = {
+"This month's installments and bills": "أقساط وفواتير الشهر ده",
+"Not paid yet": "لسه ما اتدفعتش",
+"They come off what is left.": "بتتخصم من اللي معاك.",
+"Paid, and my balance is what I hold now": "اتدفعت، ورصيدي هو اللي معايا دلوقتي",
+"Nothing more comes off.": "مفيش خصم تاني.",
+"Paid, and my balance is from before the salary and the payments": "اتدفعت، ورصيدي من قبل المرتب والدفع",
+"The salary is added and the payments come off it.": "بيتضاف المرتب وبتتخصم الدفعات منه.",
 "I already started over: fix this month's balance, salary and payments": "أنا بدأت من الأول قبل كده: صلّح رصيد الشهر ده والمرتب والدفعات",
 "This month's salary has already arrived": "مرتب الشهر ده نزل فعلًا",
 "Its amount is inside this balance. Leave it unticked if it is still coming: it is then counted as expected.": "مبلغه داخل في الرصيد ده. سيبه من غير علامة لو لسه جاي: وقتها بيتحسب كمتوقع.",

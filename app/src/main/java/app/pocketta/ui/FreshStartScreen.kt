@@ -15,6 +15,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,7 +51,7 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
     var stage by remember { mutableIntStateOf(0) }
     var balance by remember { mutableStateOf("") }
     var salaryArrived by remember { mutableStateOf(true) }
-    var paidThisMonth by remember { mutableStateOf(false) }
+    var paidMode by remember { mutableIntStateOf(FreshStart.UNPAID) }
     var full by remember { mutableIntStateOf(0) }
     var undo by remember { mutableStateOf(false) }
 
@@ -96,10 +97,13 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                         Label("How much money do you have now?")
                         NumberField("Your real balance", balance, { balance = it }, suffix = prefs.baseCurrency)
                         Pick2("This month's salary has already arrived", "Its amount is inside this balance. Leave it unticked if it is still coming: it is then counted as expected.", salaryArrived) { salaryArrived = it }
-                        Pick2("This month's installments and bills are already paid", "Tick only if this balance is after paying them. Unticked, they come off what is left.", paidThisMonth) { paidThisMonth = it }
+                        Label("This month's installments and bills")
+                        Radio("Not paid yet", "They come off what is left.", paidMode == FreshStart.UNPAID) { paidMode = FreshStart.UNPAID }
+                        Radio("Paid, and my balance is what I hold now", "Nothing more comes off.", paidMode == FreshStart.PAID_NOW) { paidMode = FreshStart.PAID_NOW }
+                        Radio("Paid, and my balance is from before the salary and the payments", "The salary is added and the payments come off it.", paidMode == FreshStart.PAID_FROM_START) { paidMode = FreshStart.PAID_FROM_START }
                         Gap(8)
                         Button(enabled = parseNumber(balance) != null, onClick = {
-                            scope.launch { repo.finishFreshStart(parseNumber(balance)!!, salaryArrived, paidThisMonth); nav.back() }
+                            scope.launch { repo.finishFreshStart(parseNumber(balance)!!, salaryArrived, paidMode); nav.back() }
                         }) { Text("Save my balance") }
                     }
                 }
@@ -178,6 +182,17 @@ private fun Pick(title: String, sub: String?, on: Boolean, onChange: (Boolean) -
 private fun Pick2(title: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Checkbox(checked = on, onCheckedChange = onChange)
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun Radio(title: String, sub: String, on: Boolean, onPick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = on, onClick = onPick)
         Column(Modifier.weight(1f)) {
             Text(title, fontWeight = FontWeight.Medium)
             Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

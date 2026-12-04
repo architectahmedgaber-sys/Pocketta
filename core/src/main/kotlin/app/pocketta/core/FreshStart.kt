@@ -27,6 +27,11 @@ object FreshStart {
     /** The usual choice: wipe spending and old balances, keep installments, bills, gam'eya, loans and salary. */
     val KEEP_COMMITMENTS = Options()
 
+    /** What the typed balance means for this month's payments (see Repo.finishFreshStart). */
+    const val UNPAID = 0
+    const val PAID_NOW = 1
+    const val PAID_FROM_START = 2
+
     val TXN_KEYS = listOf(
         "reconciles", "carries", "monthEndDone", "wealthHistory", "paceAlert", "leakAlert", "limitAlerted", "riseAlerted",
         "repeatDismissed", "exceptionalDismissed", "smsSeen", "piggyAutoDone", "salaryHeld",
