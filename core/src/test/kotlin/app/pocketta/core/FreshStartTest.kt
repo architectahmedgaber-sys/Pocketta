@@ -18,7 +18,7 @@ class FreshStartTest {
     @Test fun nothingTickedClearsNothing() {
         val o = FreshStart.Options(false, false, false, false, false, false, false, false)
         assertFalse(o.anything)
-        assertEquals(emptySet(), FreshStart.settingKeys(o))
+        assertEquals(emptySet<String>(), FreshStart.settingKeys(o))
     }
 
     @Test fun salaryBoxClearsSalaryKeysOnly() {
