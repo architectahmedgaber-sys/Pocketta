@@ -49,6 +49,8 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
     var busy by remember { mutableStateOf(false) }
     var stage by remember { mutableIntStateOf(0) }
     var balance by remember { mutableStateOf("") }
+    var salaryArrived by remember { mutableStateOf(true) }
+    var paidThisMonth by remember { mutableStateOf(false) }
     var full by remember { mutableIntStateOf(0) }
     var undo by remember { mutableStateOf(false) }
 
@@ -82,6 +84,7 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                     enabled = o.anything && !busy, onClick = { confirm = true }, modifier = Modifier.fillMaxWidth(),
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
                 ) { Text("Start over with these choices") }
+                OutlinedButton(onClick = { o = o.copy(txns = true); stage = 1 }, modifier = Modifier.fillMaxWidth()) { Text("I already started over: fix this month's balance, salary and payments") }
                 TextButton(onClick = { full = 1 }) { Text("Delete absolutely everything instead", color = MaterialTheme.colorScheme.error) }
             } else {
                 SectionCard(container = MaterialTheme.colorScheme.secondaryContainer) {
@@ -92,10 +95,11 @@ fun FreshStartScreen(repo: Repo, nav: Nav, prefs: Prefs) {
                     SectionCard {
                         Label("How much money do you have now?")
                         NumberField("Your real balance", balance, { balance = it }, suffix = prefs.baseCurrency)
-                        Text("Counted from today. Installments you already paid this month stay paid.", style = MaterialTheme.typography.bodySmall)
+                        Pick2("This month's salary has already arrived", "Its amount is inside this balance. Leave it unticked if it is still coming: it is then counted as expected.", salaryArrived) { salaryArrived = it }
+                        Pick2("This month's installments and bills are already paid", "Tick only if this balance is after paying them. Unticked, they come off what is left.", paidThisMonth) { paidThisMonth = it }
                         Gap(8)
                         Button(enabled = parseNumber(balance) != null, onClick = {
-                            scope.launch { repo.setStartingBalance(parseNumber(balance)!!); nav.back() }
+                            scope.launch { repo.finishFreshStart(parseNumber(balance)!!, salaryArrived, paidThisMonth); nav.back() }
                         }) { Text("Save my balance") }
                     }
                 }
@@ -166,6 +170,17 @@ private fun Pick(title: String, sub: String?, on: Boolean, onChange: (Boolean) -
                 (if (on) "Will be deleted" else "Stays") + (if (sub != null) " · $sub" else ""),
                 style = MaterialTheme.typography.bodySmall, color = if (on) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+    }
+}
+
+@Composable
+private fun Pick2(title: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Checkbox(checked = on, onCheckedChange = onChange)
+        Column(Modifier.weight(1f)) {
+            Text(title, fontWeight = FontWeight.Medium)
+            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

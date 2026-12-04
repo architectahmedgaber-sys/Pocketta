@@ -236,7 +236,8 @@ function freshStartPage() {
       card(`<b>Done ✓</b><div class="small">A backup was saved before deleting.</div>`) +
       (o.txns ? card(label('How much money do you have now?') +
         `<label class="field"><span>Your real balance</span><div class="input-wrap"><input id="fresh-bal" inputmode="decimal" autocomplete="off"><span class="suffix">${esc(cur)}</span></div></label>
-        <div class="small">Counted from today. Installments you already paid this month stay paid.</div>
+        <label class="check"><input type="checkbox" id="fresh-sal" checked><span><b>This month's salary has already arrived</b><div class="small">Its amount is inside this balance. Leave it unticked if it is still coming: it is then counted as expected.</div></span></label>
+        <label class="check"><input type="checkbox" id="fresh-paid"><span><b>This month's installments and bills are already paid</b><div class="small">Tick only if this balance is after paying them. Unticked, they come off what is left.</div></span></label>
         <button class="btn filled" data-act="fresh-bal-save">Save my balance</button>`) : '') +
       `<div class="row-flex"><button class="btn tonal" data-act="fresh-undo">Undo everything</button><button class="btn text" data-act="back">${o.txns ? 'Later' : 'Close'}</button></div></main>`;
   }
@@ -250,6 +251,7 @@ function freshStartPage() {
     card(row(R_('salary')) + row(R_('notes'))) +
     `<div class="small">Categories, tags, your AI key and the look you chose always stay. A backup is saved automatically first, and you can undo right after.</div>
     <button class="btn filled danger" data-act="fresh-go" ${Object.values(o).some(Boolean) ? '' : 'disabled'}>Start over with these choices</button>
+    <button class="btn tonal" data-act="fresh-fix">I already started over: fix this month's balance, salary and payments</button>
     <button class="btn text danger" data-act="fresh-full">Delete absolutely everything instead</button></main>`;
 }
 
@@ -3641,11 +3643,12 @@ const actions = {
   'fresh-bal-save': () => {
     const v = C.parseNumber($('#fresh-bal')?.value || '');
     if (v == null) return toast('Type a number');
-    R.setStartingBalance(v); ui.fresh = null; ui.stack = [{ r: 'home' }]; render(); toast('Saved');
+    R.finishFreshStart(v, !!$('#fresh-sal')?.checked, !!$('#fresh-paid')?.checked); ui.fresh = null; ui.stack = [{ r: 'home' }]; render(); toast('Saved');
   },
   'fresh-undo': () => confirmSheet('Undo?', 'Everything goes back to how it was before you started over.', 'Undo', () => {
     if (R.restoreFreshBackup()) { ui.fresh = null; ui.stack = [{ r: 'home' }]; render(); toast('Everything is back'); } else toast('No backup found');
   }),
+  'fresh-fix': () => { ui.fresh.o.txns = true; ui.fresh.stage = 1; render(); },
   'fresh-full': () => fullReset(),
   start: () => {
     const root = $('#onb');

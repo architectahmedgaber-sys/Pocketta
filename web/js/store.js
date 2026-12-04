@@ -21,7 +21,7 @@ export const EXPENSE_SEED = [
 export const INCOME_SEED = ['Salary', "Gam'eya payout", 'Borrowed', 'Loan repaid', 'Side work', 'Gift', 'Other income'];
 
 const DEFAULT_SETTINGS = {
-  onboarded: false, cycleStart: 1, baseCurrency: 'EGP', country: '', salary: 0, salaryDay: 1, salaryWallet: 0,
+  onboarded: false, cycleStart: 1, baseCurrency: 'EGP', country: '', salary: 0, salaryDay: 1, salaryWallet: 0, salaryHeld: 0,
   savingsPerMonth: 0, budgetAlert: true, rates: {}, lastCategory: 0, lastWallet: 0, pinHash: '', pinSalt: '', overAlert: '',
   // 1.3: look, savings goal, today's rates from the internet (your own rates still win)
   theme: 'AUTO', goalName: '', goalAmount: 0, goalSaved: 0, goals: [], piggy: [], piggyTarget: 0, piggyAuto: 0, piggyAutoPct: 0, piggyAutoDone: 0, limitAlert: true, limitDismissed: '', addFields: {},
@@ -198,7 +198,7 @@ export function wipe() { const { theme, lang } = data.settings; data = empty(); 
 // ---------- 1.43: Start over with choices ----------
 
 /** Same lists as FreshStart.kt (core). Web-only alert flags are added to the first list. */
-export const FRESH_TXN_KEYS = ['reconciles', 'carries', 'monthEndDone', 'monthEndDismissed', 'wealthHistory', 'paceAlert', 'leakAlert', 'limitAlerted', 'limitDismissed', 'overAlert', 'riseAlerted', 'repeatDismissed', 'exceptionalDismissed', 'smsSeen', 'piggyAutoDone'];
+export const FRESH_TXN_KEYS = ['reconciles', 'carries', 'monthEndDone', 'monthEndDismissed', 'wealthHistory', 'paceAlert', 'leakAlert', 'limitAlerted', 'limitDismissed', 'overAlert', 'riseAlerted', 'repeatDismissed', 'exceptionalDismissed', 'smsSeen', 'piggyAutoDone', 'salaryHeld'];
 export const FRESH_GOAL_KEYS = ['goalName', 'goalAmount', 'goalSaved', 'goals', 'piggy', 'piggyTarget', 'piggyAuto', 'piggyAutoPct', 'goldBuys', 'reserves'];
 export const FRESH_SALARY_KEYS = ['salary', 'salaryDay', 'salaryWallet', 'salarySteps', 'savingsPerMonth', 'livingBase', 'livingOverrides', 'household'];
 /** The usual choice: wipe spending and old balances, keep installments, bills, gam'eya, loans and salary. true = wipe. */
@@ -228,14 +228,44 @@ export function freshStart(o) {
   for (const k of freshKeys(o)) d.settings[k] = def[k];
   ensureSeeded();
   changed();
-  if (!o.salary) ensureSalary();
 }
-/** After a fresh start: the real money now. Moves the starting balance and writes a match in the log. Not spending, not income. */
-export function setStartingBalance(actual) {
+/**
+ * After a fresh start: what is true right now. `balance` is the money in hand (it already includes this month's salary when
+ * `salaryArrived`, and already has this month's payments taken off when `paidThisMonth`).
+ * Salary not arrived: this month's salary record is removed and not recorded by itself, it stays "still coming".
+ * Payments not paid yet: this month's installments, gam'eya shares and monthly bills go back to unpaid, so they come off Available.
+ */
+export function finishFreshStart(balance, salaryArrived, paidThisMonth) {
+  const today = C.todayEpoch(), cycle = C.cycleFor(today, S().cycleStart);
+  if (!paidThisMonth) {
+    const back = (x, amount, total) => { while (x.paid > 0 && C.plan(amount, total, x.paid, x.firstDue).dueOf(x.paid - 1) >= cycle.start) x.paid--; };
+    for (const i of data.installments) back(i, i.amount, i.total);
+    for (const c of data.circles) back(c, c.share, c.months);
+    for (const r of data.loanInstallments) {
+      if (r.paidDay == null || r.paidDay < cycle.start || r.paidDay >= cycle.nextStart || !((r.paidAmount || 0) > 0.004)) continue;
+      const l = byId(data.loans, r.loanId);
+      if (l) { l.repaid = Math.max(l.repaid - r.paidAmount, 0); l.closed = false; }
+      r.paidAmount = 0; r.paidDay = null;
+    }
+    for (const b of data.bills) {
+      if (b.frequency !== 'MONTHLY' || b.nextDue < cycle.nextStart) continue;
+      const prev = C.addMonths(b.nextDue, -1, b.anchorDay);
+      if (prev >= cycle.start && prev < cycle.nextStart) b.nextDue = prev;
+    }
+  }
+  if (salaryArrived) {
+    S().salaryHeld = 0;
+    // A salary the person already typed in by hand this month counts as the salary record, so it is never added twice.
+    const mine = data.txns.filter((t) => t.type === 'INCOME' && cycle.contains(t.epochDay));
+    const cat = categoryNamed('Salary', 'INCOME');
+    if (!mine.some((t) => t.source === 'SALARY')) { const t = mine.find((x) => cat != null && x.categoryId === cat && !x.source); if (t) t.source = 'SALARY'; }
+    ensureSalary();
+  }
+  else { S().salaryHeld = cycle.start; data.txns = data.txns.filter((t) => !(t.source === 'SALARY' && cycle.contains(t.epochDay))); }
   const wid = defaultWallet(), w = byId(data.wallets, wid);
-  const delta = actual - walletBalance(wid);
+  const delta = balance - walletBalance(wid);
   if (!X.reconMatched(delta)) w.opening += delta / rateOf(w.currency);
-  logReconcile({ day: C.todayEpoch(), walletId: wid, kind: 'MATCH', amount: 0, note: 'Starting balance after a fresh start' });
+  logReconcile({ day: today, walletId: wid, kind: 'MATCH', amount: 0, note: 'Starting balance after a fresh start' });
   changed();
 }
 
@@ -809,6 +839,7 @@ export function ensureSalary(today = C.todayEpoch()) {
   if (d == null || today < d) return;
   const salary = salaryFor(d);
   if (!(salary > 0)) return;
+  if (s.salaryHeld === cycle.start) return; // after a fresh start: this month's salary has not arrived yet
   if (data.txns.some((t) => t.source === 'SALARY' && cycle.contains(t.epochDay))) return;
   const w = defaultWallet();
   data.txns.push(txn({ type: 'INCOME', amount: salary, walletId: w, categoryId: categoryNamed('Salary', 'INCOME'), note: 'Salary', epochDay: d, source: 'SALARY' }));

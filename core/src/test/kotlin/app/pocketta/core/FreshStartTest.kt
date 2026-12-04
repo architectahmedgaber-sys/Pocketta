@@ -25,4 +25,20 @@ class FreshStartTest {
         val o = FreshStart.Options(false, false, false, false, false, false, true, false)
         assertEquals(FreshStart.SALARY_KEYS.toSet(), FreshStart.settingKeys(o))
     }
+
+    @Test fun installmentsPaidThisMonthGoBackToUnpaid() {
+        val first = java.time.LocalDate.of(2026, 9, 5)
+        val plan = InstallmentPlan(500.0, 12, 4, first) // paid Sep, Oct, Nov, Dec (index 3 = Dec 5)
+        assertEquals(3, FreshStart.unpaidThisMonth(4, java.time.LocalDate.of(2026, 12, 1)) { plan.dueOf(it) })
+        // Nothing paid in the new month: unchanged.
+        assertEquals(3, FreshStart.unpaidThisMonth(3, java.time.LocalDate.of(2026, 12, 1)) { plan.dueOf(it) })
+        assertEquals(0, FreshStart.unpaidThisMonth(0, java.time.LocalDate.of(2026, 12, 1)) { plan.dueOf(it) })
+    }
+
+    @Test fun monthlyBillPaidThisMonthGoesBackToItsDueDate() {
+        val start = java.time.LocalDate.of(2026, 12, 1); val next = java.time.LocalDate.of(2027, 1, 1)
+        assertEquals(java.time.LocalDate.of(2026, 12, 3), FreshStart.unpaidBillDue(java.time.LocalDate.of(2027, 1, 3), 3, start, next))
+        // Still unpaid this month: nothing to undo.
+        assertEquals(null, FreshStart.unpaidBillDue(java.time.LocalDate.of(2026, 12, 20), 20, start, next))
+    }
 }

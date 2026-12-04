@@ -35,5 +35,10 @@ object ArabicWords143 {
         "Goals and piggy bank" to "الأهداف والحصّالة",
         "Salary setup" to "إعداد المرتب",
         "Will be deleted" to "هيتمسح",
+        "This month's salary has already arrived" to "مرتب الشهر ده نزل فعلًا",
+        "Its amount is inside this balance. Leave it unticked if it is still coming: it is then counted as expected." to "مبلغه داخل في الرصيد ده. سيبه من غير علامة لو لسه جاي: وقتها بيتحسب كمتوقع.",
+        "This month's installments and bills are already paid" to "أقساط وفواتير الشهر ده اتدفعت فعلًا",
+        "Tick only if this balance is after paying them. Unticked, they come off what is left." to "علّم بس لو الرصيد ده بعد ما دفعتها. من غير علامة، بتتخصم من اللي فاضل.",
+        "I already started over: fix this month's balance, salary and payments" to "أنا بدأت من الأول قبل كده: صلّح رصيد الشهر ده والمرتب والدفعات",
     )
 }
