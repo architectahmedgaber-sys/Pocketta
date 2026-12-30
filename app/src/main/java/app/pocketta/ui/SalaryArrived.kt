@@ -32,7 +32,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
-private val dayFmt = DateTimeFormatter.ofPattern("MMM d")
+private val salaryDayFmt = DateTimeFormatter.ofPattern("MMM d")
 
 /** Home card: when the next salary is expected and the "Salary arrived" button that starts the new month. Late: a gentle warning. */
 @Composable
@@ -53,7 +53,7 @@ fun SalaryArrivedCard(repo: Repo, prefs: Prefs) {
                     Text("This month keeps going until you press the button.", style = MaterialTheme.typography.bodySmall)
                 } else {
                     Text("Next salary expected", fontWeight = FontWeight.Medium)
-                    Text(expected.format(dayFmt), fontWeight = FontWeight.Medium)
+                    Text(expected.format(salaryDayFmt), fontWeight = FontWeight.Medium)
                     Text("Press when it reaches you. A new month starts then.", style = MaterialTheme.typography.bodySmall)
                 }
             }
