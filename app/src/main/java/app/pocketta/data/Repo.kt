@@ -401,10 +401,10 @@ class Repo private constructor(private val app: Context) {
         if (paidMode != FreshStart.PAID_NOW) {
             // The typed money is this month's money (never "left from last month"), then salary and payments on top.
             wid = setStartingMoney()
-            if (salaryArrived) ensureSalary()
+            if (salaryArrived) postSalaryNow()
             if (paidMode == FreshStart.PAID_FROM_START) replay()
         } else {
-            if (salaryArrived) ensureSalary()
+            if (salaryArrived) postSalaryNow()
             // Paid payments are written as real records (so the month shows them), then the balance is set to what the person typed.
             if (paidMode == FreshStart.PAID_NOW) replay()
             wid = setStartingMoney()
@@ -794,6 +794,8 @@ class Repo private constructor(private val app: Context) {
     // ---------- Salary ----------
 
     fun salaryDateIn(cycle: Cycle, day: Int): LocalDate? {
+        // A month that began the day the salary arrived: that day is the salary day.
+        if (CycleMath.isArrival(cycle.start)) return cycle.start
         val m = YearMonth.from(cycle.start)
         return listOf(m, m.plusMonths(1)).map { CycleMath.startIn(it, day) }.firstOrNull { cycle.contains(it) }
     }
@@ -804,6 +806,7 @@ class Repo private constructor(private val app: Context) {
     /** The month (as [Ym]) the current salary belongs to. */
     fun salaryYm(p: Prefs, today: LocalDate = LocalDate.now()): Int {
         val cycle = CycleMath.cycleFor(today, p.cycleStart)
+        if (CycleMath.isArrival(cycle.start)) return Ym.of(CycleMath.labelMonth(cycle.start, p.cycleStart).atDay(1))
         return Ym.of(salaryDateIn(cycle, p.salaryDay) ?: today)
     }
 
@@ -827,24 +830,83 @@ class Repo private constructor(private val app: Context) {
         ensureSalary()
     }
 
-    /** Records this month's salary on its day, once per cycle. */
-    suspend fun ensureSalary(today: LocalDate = LocalDate.now()) {
-        val p = prefs()
-        val cycle = CycleMath.cycleFor(today, p.cycleStart)
-        val d = salaryDateIn(cycle, p.salaryDay) ?: return
-        val salary = salaryFor(p, d)
-        if (salary <= 0) return
-        if (today.isBefore(d)) return
-        if (p.salaryHeld == cycle.start.toEpochDay()) return
-        if (dao.countSource(Source.SALARY, cycle.start.toEpochDay(), cycle.nextStart.toEpochDay()) > 0) return
+    /** Writes the salary record of [cycle] on [d] unless this month already has one. Returns true if it wrote one. */
+    private suspend fun postSalaryRecord(p: Prefs, cycle: Cycle, d: LocalDate, amount: Double): Boolean {
+        if (amount <= 0) return false
+        if (dao.countSource(Source.SALARY, cycle.start.toEpochDay(), cycle.nextStart.toEpochDay()) > 0) return false
         val wallet = dao.wallets().firstOrNull { it.id == p.salaryWallet && !it.archived }?.id ?: defaultWallet(p)
         dao.insertTxn(
             Txn(
-                type = TxType.INCOME, amount = salary, walletId = wallet, categoryId = categoryNamed("Salary", TxType.INCOME),
+                type = TxType.INCOME, amount = amount, walletId = wallet, categoryId = categoryNamed("Salary", TxType.INCOME),
                 note = "Salary", epochDay = d.toEpochDay(), source = Source.SALARY,
             )
         )
         changed()
+        return true
+    }
+
+    /**
+     * The salary is never recorded by itself any more: the person presses "Salary arrived" ([salaryArrived]).
+     * This only runs once per install: it saves the month that is running now as the first month that starts on a saved day,
+     * so nothing in it changes. (A brand new install gets this month's salary written once, the way it always was.)
+     */
+    suspend fun ensureSalary(today: LocalDate = LocalDate.now()) {
+        val p = prefs()
+        if (!p.onboarded || p.cycleStarts.isNotBlank()) return
+        val cycle = CycleMath.cycleFor(today, p.cycleStart)
+        val d = salaryDateIn(cycle, p.salaryDay)
+        if (d != null && p.salaryHeld != cycle.start.toEpochDay() && !today.isBefore(d)) postSalaryRecord(p, cycle, d, salaryFor(p, d))
+        set("cycleStarts", CycleMath.formatArrivals(listOf(cycle.start.toEpochDay())))
+    }
+
+    /** Fresh start: writes this month's salary now (it has arrived), in the month that is running. */
+    suspend fun postSalaryNow(today: LocalDate = LocalDate.now()) {
+        ensureSalary(today)
+        val p = prefs()
+        val cycle = CycleMath.cycleFor(today, p.cycleStart)
+        val d = salaryDateIn(cycle, p.salaryDay) ?: cycle.start
+        postSalaryRecord(p, cycle, d, salaryFor(p, d))
+    }
+
+    /** When the next salary is expected and how many days late it is (0 = not late). */
+    suspend fun salaryWatch(today: LocalDate = LocalDate.now()): Pair<LocalDate?, Int> {
+        val p = prefs()
+        return CycleMath.expectedArrival(p.cycleStart) to CycleMath.salaryLateDays(today, p.cycleStart)
+    }
+
+    /**
+     * "Salary arrived": writes the salary on [day] and starts the new month that day. What was spent before [day] stays in the old month,
+     * from [day] on it is the new one. Payments made early for next month on the day the salary was expected move to [day].
+     * Returns false if [day] is not after the last month's start or is in the future.
+     */
+    suspend fun salaryArrived(day: LocalDate, amount: Double, today: LocalDate = LocalDate.now()): Boolean {
+        ensureSalary(today)
+        val p = prefs()
+        val last = CycleMath.arrivalDays().lastOrNull() ?: return false
+        val running = CycleMath.cycleFor(today, p.cycleStart)
+        if (running.start.toEpochDay() == last && dao.countSource(Source.SALARY, running.start.toEpochDay(), running.nextStart.toEpochDay()) == 0 && amount > 0 && !day.isBefore(running.start) && !day.isAfter(today)) {
+            // This month began without its salary (after "Start over"): the salary belongs to the month that is running.
+            postSalaryRecord(p, running, day, amount)
+            dao.put(SettingRow("salaryHeld", "0"))
+            return true
+        }
+        if (!day.isAfter(LocalDate.ofEpochDay(last)) || day.isAfter(today) || amount <= 0) return false
+        val expected = CycleMath.expectedArrival(p.cycleStart)
+        CycleMath.setArrivals(CycleMath.arrivalDays() + day.toEpochDay())
+        val cycle = CycleMath.cycleFor(day, p.cycleStart)
+        db.withTransaction {
+            val wallet = dao.wallets().firstOrNull { it.id == p.salaryWallet && !it.archived }?.id ?: defaultWallet(p)
+            dao.insertTxn(Txn(type = TxType.INCOME, amount = amount, walletId = wallet, categoryId = categoryNamed("Salary", TxType.INCOME), note = "Salary", epochDay = day.toEpochDay(), source = Source.SALARY))
+            if (expected != null && expected.isBefore(day)) {
+                for (t in dao.txns(expected.toEpochDay(), expected.toEpochDay() + 1)) {
+                    if (t.source == Source.BILL || t.source == Source.INSTALLMENT || t.source == Source.CIRCLE || t.source == Source.LOAN) dao.updateTxn(t.copy(epochDay = day.toEpochDay()))
+                }
+            }
+            dao.put(SettingRow("cycleStarts", CycleMath.formatArrivals(CycleMath.arrivalDays())))
+            dao.put(SettingRow("salaryHeld", "0"))
+        }
+        changed()
+        return cycle.start == day
     }
 
     // ---------- Totals ----------
@@ -1416,14 +1478,14 @@ class Repo private constructor(private val app: Context) {
     }
 
     /** Marks every item of a group as paid. Returns what is needed to undo it. */
-    suspend fun payGroup(g: PayGroup): PayUndo {
+    suspend fun payGroup(g: PayGroup, day: LocalDate? = null): PayUndo {
         val before = dao.allTxns().map { it.id }.toSet()
         val billDue = ArrayList<Pair<Long, Long>>()
         for (item in g.items) repeat(item.n) {
             when (item.kind) {
-                "BILL" -> dao.bill(item.id)?.let { b -> billDue += b.id to b.nextDue; payBill(b, item.each) }
-                "INSTALLMENT" -> dao.installment(item.id)?.let { x -> payInstallment(x) }
-                "CIRCLE" -> dao.circle(item.id)?.let { x -> payCircle(x) }
+                "BILL" -> dao.bill(item.id)?.let { b -> billDue += b.id to b.nextDue; payBill(b, item.each, day ?: LocalDate.now()) }
+                "INSTALLMENT" -> dao.installment(item.id)?.let { x -> payInstallment(x, day) }
+                "CIRCLE" -> dao.circle(item.id)?.let { x -> payCircle(x, day) }
             }
         }
         return PayUndo(dao.allTxns().filter { it.id !in before }.map { it.id }, billDue)

@@ -27,6 +27,7 @@ object Notifier {
     const val CH_BUDGET = "budget"
     private const val ID_BUDGET = 5
     private const val ID_UPDATE = 6
+    private const val ID_SALARY_LATE = 12
     private const val ID_BACKUP = 7
     const val CH_APP = "app"
     /** New versions of Pocketta. Its own channel with normal importance so the notification is actually seen. */
@@ -150,6 +151,23 @@ object Notifier {
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(ID_UPDATE, n)
+    }
+
+    /** The salary did not arrive on the day it was expected: the month keeps going until the person presses "Salary arrived". */
+    @SuppressLint("MissingPermission")
+    fun salaryLate(context: Context, days: Int, lang: String = Tr.EN) {
+        if (!canPost(context)) return
+        val text = if (lang == Tr.AR) (if (days == 1) "المرتب متأخر يوم. الشهر الحالي مكمّل لحد ما تضغط «المرتب وصل»." else "المرتب متأخر $days يوم. الشهر الحالي مكمّل لحد ما تضغط «المرتب وصل».")
+        else (if (days == 1) "Your salary is 1 day late. This month keeps going until you press Salary arrived." else "Your salary is $days days late. This month keeps going until you press Salary arrived.")
+        val n = NotificationCompat.Builder(context, CH_DUE)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle(Tr.t("Salary has not arrived", lang))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setContentIntent(openApp(context))
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(context).notify(ID_SALARY_LATE, n)
     }
 
     @SuppressLint("MissingPermission")

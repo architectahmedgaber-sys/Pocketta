@@ -83,6 +83,18 @@ fun ProposalCard(p: QuickAi.Proposal, problem: String?, warning: String?, cats: 
             value = p.note, onValueChange = { onChange(p.copy(note = it)) },
             label = { Text("ملاحظة") }, singleLine = true, shape = FieldShape, modifier = Modifier.fillMaxWidth(),
         )
+        if (p.type == "expense") {
+            Gap(6)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                listOf("NEED" to "ضروري", "WANT" to "رفاهية").forEach { (v, l) ->
+                    androidx.compose.material3.FilterChip(selected = p.need == v, onClick = { onChange(p.copy(need = if (p.need == v) "" else v)) }, label = { Text(l) })
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Checkbox(checked = p.exceptional, onCheckedChange = { onChange(p.copy(exceptional = it)) })
+                Text("استثنائي (مرة واحدة)")
+            }
+        }
         Gap(6)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = { pickDate = true }) { Text("التاريخ: " + p.date) }

@@ -209,7 +209,7 @@ function saveProposal(p) {
   const day = C.fromIso(p.date), tags = R.normTags((p.tags || '').split(/[|,،]/));
   if (p.type === 'expense') {
     const cat = categoryId(p.category, 'EXPENSE') ?? R.guessCategory(p.note, 'EXPENSE') ?? R.guessCategory(p.category, 'EXPENSE') ?? (R.S().lastCategory || null);
-    R.saveTxn({ type: 'EXPENSE', amount: p.amount, categoryId: cat, note: p.note || p.category, epochDay: day, tags });
+    R.saveTxn({ type: 'EXPENSE', amount: p.amount, categoryId: cat, note: p.note || p.category, epochDay: day, tags, need: p.need || '', exceptional: !!p.exceptional });
   } else if (p.type === 'income') {
     R.saveTxn({ type: 'INCOME', amount: p.amount, categoryId: categoryId(p.category, 'INCOME') ?? R.guessCategory(p.note, 'INCOME') ?? R.categoryNamed('Other income', 'INCOME'), note: p.note || p.category, epochDay: day, tags });
   } else if (p.type === 'loan_received' || p.type === 'loan_given') {
@@ -226,7 +226,7 @@ export function saveAll(items) {
   for (const p of items) saveProposal(p);
   return items.length;
 }
-export const blankProposal = () => ({ type: 'expense', amount: 0, category: '', person: null, dueDate: null, date: C.isoOf(C.todayEpoch()), note: '', tags: '' });
+export const blankProposal = () => ({ type: 'expense', amount: 0, category: '', person: null, dueDate: null, date: C.isoOf(C.todayEpoch()), note: '', tags: '', need: '', exceptional: false });
 
 function run(name, a) {
   const d = R.data;

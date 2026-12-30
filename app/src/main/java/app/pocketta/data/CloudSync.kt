@@ -108,7 +108,13 @@ object CloudSync {
     }
 
     fun signOut() {
+        // The encryption key of this phone stays (it is asked once per phone). Signing out, or a session that ran out, must not make
+        // the next sign-in ask for it again. If another account signs in, its data will not open with this key and the key is asked for then.
+        val dek = sp.getString("dek", "") ?: ""
+        val keys = sp.getString("keys", "") ?: ""
+        val owner = sp.getString("keyUid", "") ?: ""
         sp.edit().clear().apply()
+        if (dek.isNotEmpty() && keys.isNotEmpty()) sp.edit().putString("dek", dek).putString("keys", keys).putString("keyUid", owner).apply()
         publish(status = "")
     }
 
@@ -158,7 +164,12 @@ object CloudSync {
     private fun whoAmI() {
         if (sp.getString("email", "").isNullOrEmpty()) {
             val u = JSONObject(api("GET", "/auth/v1/user"))
-            sp.edit().putString("email", u.optString("email", "")).putString("uid", u.optString("id", "")).apply()
+            val uid = u.optString("id", "")
+            sp.edit().putString("email", u.optString("email", "")).putString("uid", uid).apply()
+            // A key saved on this phone belongs to the account it was made or opened with. Another account asks for its own.
+            val owner = sp.getString("keyUid", "") ?: ""
+            if (!sp.getString("dek", "").isNullOrEmpty() && owner.isEmpty()) sp.edit().putString("keyUid", uid).apply()
+            else if (owner.isNotEmpty() && owner != uid) sp.edit().remove("dek").remove("keys").remove("keyUid").apply()
         }
     }
 
@@ -203,7 +214,7 @@ object CloudSync {
         val pw: String? = try { d.await() } finally { _setup.value = null }
         if (pw == null) return false
         val k = withContext(Dispatchers.Default) { E2ee.createKeys(recovery, recovery) } // the app's key is also the unlock secret
-        sp.edit().putString("dek", k.first).putString("keys", k.second.toString()).apply()
+        sp.edit().putString("dek", k.first).putString("keys", k.second.toString()).putString("keyUid", sp.getString("uid", "") ?: "").apply()
         return true
     }
 
@@ -228,7 +239,7 @@ object CloudSync {
                 if (ans.wipe) { deleteCloud(); return Opened(1, null) }
                 try {
                     val dek = withContext(Dispatchers.Default) { openWith(d, ans.secret) }
-                    sp.edit().putString("dek", dek).putString("keys", E2ee.keysOf(d).toString()).apply()
+                    sp.edit().putString("dek", dek).putString("keys", E2ee.keysOf(d).toString()).putString("keyUid", sp.getString("uid", "") ?: "").apply()
                     bad = false
                 } catch (e: Exception) {
                     bad = true

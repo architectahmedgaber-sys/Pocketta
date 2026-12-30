@@ -243,7 +243,7 @@ fun AssistantScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Mod
                         IconButton(onClick = { smart = !smart }, enabled = !busy) { Text(if (smart) "🧠" else "💡") }
                         OutlinedTextField(
                             value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f), shape = FieldShape,
-                            placeholder = { Text("Write to Miqrish") },
+                            placeholder = { Text("Write to Miqrish") }, minLines = 1, maxLines = 5,
                             keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
                         )
                         Button(onClick = { send(input) }, enabled = input.isNotBlank() && !busy) { Text("Send") }

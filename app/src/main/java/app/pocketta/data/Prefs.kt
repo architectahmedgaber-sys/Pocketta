@@ -15,6 +15,8 @@ data class Prefs(
     val salaryWallet: Long = 0,
     /** 1.43.1: the cycle (its start day) whose salary has not arrived yet, so it is not recorded by itself. */
     val salaryHeld: Long = 0,
+    /** 1.44.0: the days (epoch days, "a,b,c") the salary arrived. A month starts on such a day. Empty = calendar months. */
+    val cycleStarts: String = "",
     val savingsPerMonth: Double = 0.0,
     val lock: Boolean = false,
     /** Seconds the app stays unlocked after you leave it (0, 30, 60, 300). */
@@ -171,6 +173,7 @@ data class Prefs(
                 salaryDay = i("salaryDay", 1),
                 salaryWallet = l("salaryWallet", 0),
                 salaryHeld = l("salaryHeld", 0),
+                cycleStarts = (m["cycleStarts"].orEmpty()).also { app.pocketta.core.CycleMath.setArrivals(app.pocketta.core.CycleMath.parseArrivals(it)) },
                 savingsPerMonth = d("savingsPerMonth", 0.0),
                 lock = b("lock", false),
                 lockGrace = i("lockGrace", 0),

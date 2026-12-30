@@ -111,6 +111,7 @@ fun HomeScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
                     Text("Tap to update. Your data stays as it is.", style = MaterialTheme.typography.bodySmall)
                 }
             }
+            SalaryArrivedCard(repo, prefs)
             if (b.budget <= 0 && s.salaryExpected <= 0) {
                 SectionCard(onClick = { nav.open(Route.Income) }) {
                     Text("Add your salary to see your available and free money", fontWeight = FontWeight.Medium)

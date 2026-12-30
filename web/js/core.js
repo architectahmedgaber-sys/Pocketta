@@ -37,8 +37,31 @@ export const fmtWeekday = (ed) => { const { wd } = ymd(ed); return `${WD[wd]}, $
 
 export function startIn(y, m, startDay) { return epochOf(y, m, Math.min(Math.max(startDay, 1), 31, daysInMonth(y, m))); }
 
-/** The budget "month" that contains [today], for a plan that renews on [startDay]. */
-export function cycleFor(today, startDay) {
+let arrivals = [];
+/** The days (epoch days) the salary arrived, oldest first. A month starts on such a day. Empty = calendar months. Same as CycleMath in Cycle.kt. */
+export function setArrivals(days) { arrivals = [...new Set((days || []).filter((d) => Number.isFinite(d)))].sort((a, b) => a - b); }
+export const arrivalDays = () => arrivals.slice();
+export const isArrival = (day) => arrivals.includes(day);
+export const parseArrivals = (text) => String(text || '').split(/[,\s;]+/).map((x) => parseInt(x, 10)).filter((n) => Number.isFinite(n));
+export const formatArrivals = (days) => [...new Set(days)].sort((a, b) => a - b).join(',');
+
+const mIdx = (ed) => { const { y, m } = ymd(ed); return y * 12 + (m - 1); };
+const startInIdx = (i, startDay) => startIn(Math.floor(i / 12), (i % 12) + 1, startDay);
+/** The calendar month (as year*12+month-1) a month that started on [start] is named after: the one whose start day is nearest. */
+export function labelMonthIdx(start, startDay) {
+  const m = mIdx(start);
+  let best = m, bd = Infinity;
+  for (const i of [m - 1, m, m + 1]) { const d = Math.abs(startInIdx(i, startDay) - start); if (d < bd) { bd = d; best = i; } }
+  return best;
+}
+/** When the salary is expected after a month that started on [start]. */
+export function expectedNext(start, startDay) {
+  let d = startInIdx(labelMonthIdx(start, startDay) + 1, startDay);
+  if (d <= start) d = startInIdx(mIdx(start) + 1, startDay);
+  if (d <= start) d = start + 1;
+  return d;
+}
+function calendarCycle(today, startDay) {
   const { y, m } = ymd(today);
   const s = startIn(y, m, startDay);
   const shift = (k) => { const i = y * 12 + (m - 1) + k; return [Math.floor(i / 12), (i % 12) + 1]; };
@@ -46,6 +69,26 @@ export function cycleFor(today, startDay) {
   const [py, pm] = shift(-1);
   return mkCycle(startIn(py, pm, startDay), s);
 }
+/**
+ * The budget "month" that contains [today]. Once a salary arrival is saved, a month starts the day the salary arrived and ends the day
+ * before the next arrival. If the next salary is not there by the day it was expected, the month keeps going.
+ */
+export function cycleFor(today, startDay) {
+  const a = arrivals;
+  if (!a.length) return calendarCycle(today, startDay);
+  if (today < a[0]) { const c = calendarCycle(today, startDay); return c.nextStart > a[0] ? mkCycle(c.start, a[0]) : c; }
+  let i = 0;
+  while (i + 1 < a.length && a[i + 1] <= today) i++;
+  if (i + 1 < a.length) return mkCycle(a[i], a[i + 1]);
+  const next = expectedNext(a[i], startDay);
+  return mkCycle(a[i], next > today ? next : today + 1);
+}
+/** Days past the day the next salary was expected (0 = not late, or no arrival saved yet). */
+export function salaryLateDays(today, startDay) {
+  if (!arrivals.length || today < arrivals[arrivals.length - 1]) return 0;
+  return Math.max(today - expectedNext(arrivals[arrivals.length - 1], startDay), 0);
+}
+export const expectedArrival = (startDay) => (arrivals.length ? expectedNext(arrivals[arrivals.length - 1], startDay) : null);
 function mkCycle(start, nextStart) {
   return {
     start, nextStart, end: nextStart - 1, length: nextStart - start,
@@ -55,6 +98,11 @@ function mkCycle(start, nextStart) {
   };
 }
 export function previousCycle(c, startDay) { return cycleFor(c.start - 1, startDay); }
+/** The month after [c]. Before the next salary has arrived it is only a guess: it starts where [c] ends and lasts until the day the salary after it is expected. */
+export function nextCycle(c, startDay) {
+  if (!arrivals.length || c.nextStart <= arrivals[arrivals.length - 1]) return cycleFor(c.nextStart, startDay);
+  return mkCycle(c.nextStart, expectedNext(c.nextStart, startDay));
+}
 
 // ---------- Money ----------
 

@@ -197,7 +197,7 @@ private fun payKind(k: CKind): String? = when (k) {
 }
 
 /** A payment can be ticked when it is unpaid, in the current month, and is a bill, installment or gam'eya. */
-private fun selectable(i: CItem, off: Int) = off == 0 && !i.paid && !i.incoming && payKind(i.kind) != null
+private fun selectable(i: CItem, off: Int) = (off == 0 || (off == 1 && i.payable)) && !i.paid && !i.incoming && payKind(i.kind) != null
 private fun selKey(i: CItem) = i.kind.name + ":" + i.refId + ":" + i.date.toEpochDay()
 
 /** Ticked payments as one line per item with a count, the shape [Repo.payGroup] takes. */
@@ -237,7 +237,7 @@ internal fun buildItems(
             if (d.isBefore(epoch)) return@forEachIndexed
             out += CItem(
                 if (b.kind == "SUB") CKind.SUB else CKind.BILL, b.id, b.name,
-                Recurrence.describe(f, b.everyN), b.amount * prefs.rateOf(b.currency), d, paid = false, payable = idx == 0 && off == 0,
+                Recurrence.describe(f, b.everyN), b.amount * prefs.rateOf(b.currency), d, paid = false, payable = idx == 0 && (off == 0 || off == 1),
             )
         }
     }
@@ -245,13 +245,13 @@ internal fun buildItems(
         val p = planOf(i)
         val kind = if (i.type.equals("Credit card", ignoreCase = true)) CKind.CARD else CKind.INSTALLMENT
         p.unpaidDueIn(epoch, cycle.nextStart).forEachIndexed { idx, d ->
-            out += CItem(kind, i.id, i.name, "${i.paid + idx + 1} of ${i.total}", i.amount, d, paid = false, payable = idx == 0 && off == 0)
+            out += CItem(kind, i.id, i.name, "${i.paid + idx + 1} of ${i.total}", i.amount, d, paid = false, payable = idx == 0 && (off == 0 || off == 1))
         }
     }
     for (c in if (off < 0) emptyList() else circles) {
         val cir = circleOf(c)
         cir.unpaidDueIn(epoch, cycle.nextStart).forEachIndexed { idx, d ->
-            out += CItem(CKind.CIRCLE, c.id, c.name, "Gam'eya · ${cir.dueMonthNumber(d)} of ${c.months}", c.share, d, paid = false, payable = idx == 0 && off == 0)
+            out += CItem(CKind.CIRCLE, c.id, c.name, "Gam'eya · ${cir.dueMonthNumber(d)} of ${c.months}", c.share, d, paid = false, payable = idx == 0 && (off == 0 || off == 1))
         }
     }
     for (l in if (off < 0) emptyList() else loans) {
@@ -321,7 +321,7 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
     var off by remember { mutableIntStateOf(0) }
     val cycle = remember(off, prefs.cycleStart) {
         var c = CycleMath.cycleFor(today, prefs.cycleStart)
-        repeat(kotlin.math.abs(off)) { c = if (off > 0) CycleMath.cycleFor(c.nextStart, prefs.cycleStart) else CycleMath.cycleFor(c.start.minusDays(1), prefs.cycleStart) }
+        repeat(kotlin.math.abs(off)) { c = if (off > 0) CycleMath.nextCycle(c, prefs.cycleStart) else CycleMath.cycleFor(c.start.minusDays(1), prefs.cycleStart) }
         c
     }
 
@@ -431,7 +431,7 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
     fun paySingle(item: CItem) {
         val earlier = all.filter { x -> selectable(x, off) && payKind(x.kind) == payKind(item.kind) && x.refId == item.refId && !x.date.isAfter(item.date) }
         scope.launch {
-            val undo = repo.payGroup(PayGroup("one", item.name, selectedLines(earlier)))
+            val undo = repo.payGroup(PayGroup("one", item.name, selectedLines(earlier)), if (off == 1) cycle.start else null)
             lastBulk = undo to item.name + " paid · " + Money.short(item.amount) + " " + prefs.baseCurrency
         }
     }
@@ -530,7 +530,7 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
     val outlook = remember(bills, insts, circles, loans, prefs, today, off) {
         (0..3).map { o ->
             var c = CycleMath.cycleFor(today, prefs.cycleStart)
-            repeat(o) { c = CycleMath.cycleFor(c.nextStart, prefs.cycleStart) }
+            repeat(o) { c = CycleMath.nextCycle(c, prefs.cycleStart) }
             c.start to buildItems(bills, insts, circles, loans, loanInst, if (o == 0) txns else emptyList(), prefs, repo, today, c, o).filter { !it.incoming }.sumOf { it.amount }
         }
     }
@@ -565,6 +565,15 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
                             onClick = { confirmItems = all.filter { selectable(it, 0) } },
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("Pay all of " + cycle.start.format(monthFmt) + " (" + Money.short(left) + ")") }
+                    }
+                    if (off == 1 && all.any { selectable(it, 1) }) {
+                        Gap(8)
+                        Text("Already got paid? Tick what you want to pay now. It is dated the 1st of next month so it counts there.", style = MaterialTheme.typography.bodySmall)
+                        Gap(8)
+                        androidx.compose.material3.FilledTonalButton(
+                            onClick = { confirmItems = all.filter { selectable(it, 1) } },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("Pay all of next month now") }
                     }
                 }
             }
@@ -961,7 +970,7 @@ fun CommitOverview(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier = Modi
                     sel = emptySet()
                     val paying = lines.map { l -> if (keyOf(l) in variable) l.copy(each = amounts[keyOf(l)]?.toDoubleOrNull()?.takeIf { it > 0 }) else l }
                     scope.launch {
-                        val undo = repo.payGroup(PayGroup("sel", "sel", paying))
+                        val undo = repo.payGroup(PayGroup("sel", "sel", paying), if (off == 1) cycle.start else null)
                         lastBulk = undo to items.size.toString() + (if (items.size == 1) " payment" else " payments") + " paid · " + Money.short(total) + " " + prefs.baseCurrency
                     }
                 }) { Text("Mark as paid") }
