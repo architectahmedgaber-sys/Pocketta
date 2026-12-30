@@ -112,6 +112,10 @@ object QuickAi {
         val dueDate: LocalDate?, val date: LocalDate, val note: String,
         /** Tags (projects) joined by "|", only when the user named one. */
         val tags: String = "",
+        /** "NEED", "WANT" or empty; the user picks it on the confirm card (expenses only). */
+        val need: String = "",
+        /** A one-off that is not part of the usual everyday pace. */
+        val exceptional: Boolean = false,
     )
 
     sealed class Result {

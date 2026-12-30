@@ -74,7 +74,7 @@ fun MonthScreen(repo: Repo, nav: Nav, prefs: Prefs, modifier: Modifier) {
     val context = LocalContext.current
     var cycle = CycleMath.cycleFor(today, prefs.cycleStart)
     if (offset >= 0) repeat(offset) { cycle = cycle.previous(prefs.cycleStart) }
-    else repeat(-offset) { cycle = CycleMath.cycleFor(cycle.nextStart, prefs.cycleStart) }
+    else repeat(-offset) { cycle = CycleMath.nextCycle(cycle, prefs.cycleStart) }
     val bills by remember { repo.dao.billsFlow() }.collectAsState(initial = emptyList())
     val insts by remember { repo.dao.installmentsFlow() }.collectAsState(initial = emptyList())
     val circles by remember { repo.dao.circlesFlow() }.collectAsState(initial = emptyList())

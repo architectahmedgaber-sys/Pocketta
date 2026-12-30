@@ -3,6 +3,18 @@
 import { DICT, MONTHS, DAYS, RULES } from './ar-dict.js';
 
 const EXTRA = {
+  "Pay all of next month now": "سدّد التزامات الشهر الجاي كلها دلوقتي",
+  "Already got paid? Tick what you want to pay now. It is dated the 1st of next month so it counts there.": "قبضت؟ علّم على اللي عايز تسدده دلوقتي. بيتسجل بتاريخ أول الشهر الجاي عشان يتحسب فيه.",
+  "Salary arrived": "المرتب وصل",
+  "Press when it reaches you. A new month starts then.": "اضغط لما يوصلك. ساعتها بيبدأ شهر جديد.",
+  "The day it arrived": "يوم ما وصل",
+  "Spending before this day stays in the old month. From this day on it is the new month.": "اللي اتصرف قبل اليوم ده يفضل في الشهر القديم. من اليوم ده الشهر الجديد.",
+  "Start the new month": "ابدأ الشهر الجديد",
+  "Pick the day": "اختار اليوم",
+  "Type the salary amount": "اكتب مبلغ المرتب",
+  "The day can not be in the future": "اليوم مينفعش يكون في المستقبل",
+  "Pick a day after this month started": "اختار يوم بعد بداية الشهر ده",
+  "Done. A new month started": "تمام. بدأ شهر جديد",
   "What is left carries on to next month by itself.": "اللي فاضل بيكمل للشهر الجاي لوحده.",
   "Move some to the piggy bank (optional)": "حوّل جزء للحصّالة (اختياري)",
   "# moves to the piggy bank, # carries on": "# هيتحوّل للحصّالة و# هيكمل للشهر الجاي",
@@ -981,6 +993,9 @@ const monthsRe = new RegExp('\\b(' + Object.keys(MONTHS).join('|') + ')\\b', 'g'
 const monthDay = /\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})\b/g;
 const daysRe = /\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun|AM|PM)\b/g;
 const EXTRA_RULES = [
+  ["Next salary: (.+)", "المرتب الجاي: @1"],
+  ["Your salary is (\\d+) (?:day|days) late", "المرتب متأخر @1 يوم"],
+  ["This month keeps going until you press the button\\. It was expected on (.+)\\.", "الشهر الحالي مكمّل لحد ما تضغط الزرار. كان متوقع يوم @1."],
   ["This month: about \\$(\\S+) \\((\\d+) requests\\)\\. Estimated at \\$0\\.1 per million input tokens and \\$0\\.5 per million output tokens\\.", "هذا الشهر: حوالي $@1 (@2 طلب). تقدير على سعر $0.1 لكل مليون توكن دخل و $0.5 لكل مليون توكن خرج."],
   ["This reply cost about \\$(\\S+) \\(deeper thinking\\)", "تكلفة الرد ده حوالي $@1 (تفكير أعمق)"],
   ["This reply cost about \\$(\\S+)", "تكلفة الرد ده حوالي $@1"],

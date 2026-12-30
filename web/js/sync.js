@@ -84,7 +84,10 @@ export function handleRedirect() {
 
 export function signOut() {
   clearTimeout(timer);
-  st = {};
+  // The encryption key of this device stays (it is asked once per device). Signing out, or a session that ran out, must not make
+  // the next sign-in ask for it again. If another account signs in, its data will not open with this key and the key is asked for then.
+  const { dek, keys, keyUid } = st;
+  st = dek && keys ? { dek, keys, keyUid } : {};
   save();
   emit();
 }
@@ -111,7 +114,10 @@ async function api(path, opts = {}) {
 async function whoAmI() {
   if (st.email && st.uid) return;
   const u = await api('/auth/v1/user');
-  st.email = u.email || ''; st.uid = u.id; save();
+  st.email = u.email || ''; st.uid = u.id;
+  if (st.dek && !st.keyUid) st.keyUid = u.id; // a key from before this check belongs to the first account that signs in with it
+  if (st.keyUid && st.keyUid !== u.id) { st.dek = ''; st.keys = null; st.keyUid = ''; } // another account: its own key
+  save();
 }
 
 const deviceName = () => (/iPhone|iPad|Android/i.test(navigator.userAgent) ? 'Phone' : 'Computer') + ' (web)';
@@ -129,7 +135,7 @@ async function needKeys() {
   const r = await hooks.setup({ recovery });
   if (!r) return false;
   const k = await K.createKeys(recovery, recovery); // the app's key is also the unlock secret: no password to choose
-  st.dek = k.dek; st.keys = k.keys;
+  st.dek = k.dek; st.keys = k.keys; st.keyUid = st.uid || '';
   save();
   return true;
 }
@@ -151,7 +157,7 @@ async function openRow(row) {
       if (r.wipe) { await deleteCloud(); return 'retry'; }
       try {
         const dek = await openWith(d, r.secret);
-        st.dek = dek; st.keys = K.keysOf(d);
+        st.dek = dek; st.keys = K.keysOf(d); st.keyUid = st.uid || '';
         save(); bad = false;
       } catch { bad = true; continue; }
     }

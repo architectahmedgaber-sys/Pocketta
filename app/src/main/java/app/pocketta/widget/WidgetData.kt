@@ -111,7 +111,7 @@ object WidgetData {
         val p = s.prefs
         var d = repo.salaryDateIn(s.cycle, p.salaryDay)
         if (d == null || d.isBefore(s.today)) {
-            val next = CycleMath.cycleFor(s.cycle.nextStart, p.cycleStart)
+            val next = CycleMath.nextCycle(s.cycle, p.cycleStart)
             d = repo.salaryDateIn(next, p.salaryDay)
         }
         d ?: return null

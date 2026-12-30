@@ -301,6 +301,41 @@ function applyTheme() {
 }
 
 const EXPLAIN = {"Free": "Available minus reserved. Spend it freely without touching your commitments or plans.", "Actual balance": "All the money you really have now in your wallets and accounts.", "Available": "What is left until the end of the month after the commitments you have not paid yet.", "Reserved": "Money kept apart for something coming (a trip, a gift, a month of orders). It comes off the free money until you really spend it."};
+/** The salary card on Home: when the next salary is expected, and the "Salary arrived" button that starts the new month. Late = a gentle warning. */
+function salaryArrivalCard() {
+  const st = R.S();
+  if (!st.onboarded || !(st.salary > 0)) return '';
+  const w = R.salaryWatch();
+  if (w.expected == null) return '';
+  const late = w.late;
+  const when = C.fmtDay(w.expected);
+  if (late > 0) {
+    return card(`<div class="row-flex"><div class="grow"><b>Your salary is ${late} ${late === 1 ? 'day' : 'days'} late</b><div class="small">This month keeps going until you press the button. It was expected on ${esc(when)}.</div></div>
+      <button class="btn filled" data-act="salary-arrived">Salary arrived</button></div>`, 'warn');
+  }
+  return card(`<div class="row-flex"><div class="grow"><b>Next salary: ${esc(when)}</b><div class="small">Press when it reaches you. A new month starts then.</div></div>
+    <button class="btn tonal" data-act="salary-arrived">Salary arrived</button></div>`, 'tonal');
+}
+/** "Salary arrived": the day (today, or an earlier day) and the amount. Saves the salary and starts the new month on that day. */
+function salaryArrivedSheet() {
+  const st = R.S(), today = C.todayEpoch();
+  sheet({
+    title: 'Salary arrived',
+    body: `<p class="small">Spending before this day stays in the old month. From this day on it is the new month.</p>
+      ${dateField('day', 'The day it arrived', today)}
+      ${numField('amount', 'Amount', R.salaryFor(today) || st.salary || '', { suffix: st.baseCurrency })}`,
+    saveLabel: 'Start the new month',
+    onSave: (el) => {
+      const day = C.fromIso(val(el, 'day')), amount = num(el, 'amount');
+      if (day == null) return 'Pick the day';
+      if (!(amount > 0)) return 'Type the salary amount';
+      if (day > today) return 'The day can not be in the future';
+      if (!R.salaryArrived(day, amount)) return 'Pick a day after this month started';
+      toast('Done. A new month started');
+      render();
+    },
+  });
+}
 function home() {
   R.ensureSalary();
   runAutoPost();
@@ -319,6 +354,7 @@ function home() {
     html += card(`<div class="row-flex"><div class="grow"><b>Put Pocketta on your home screen</b><div class="small">In Safari tap ${icon('share', 16)} Share, then <b>Add to Home Screen</b>. It then opens like an app and works offline.</div></div>
       <button class="btn text" data-act="hide-install">OK</button></div>`, 'tonal');
   }
+  html += salaryArrivalCard();
   if (b.budget <= 0 && s.salaryExpected <= 0) {
     html += card(`<b>Add your salary to see your available and free money</b><div class="small">Tap here to set it</div>`, 'tap', 'data-act="open" data-r="income"');
   }
@@ -1110,7 +1146,7 @@ function spendData() {
   const s = R.S();
   let cycle = C.cycleFor(C.todayEpoch(), s.cycleStart);
   for (let i = 0; i < ui.spendOffset; i++) cycle = C.previousCycle(cycle, s.cycleStart);
-  for (let i = 0; i > ui.spendOffset; i--) cycle = C.cycleFor(cycle.nextStart, s.cycleStart);
+  for (let i = 0; i > ui.spendOffset; i--) cycle = C.nextCycle(cycle, s.cycleStart);
   const txns = R.data.txns.filter((t) => cycle.contains(t.epochDay));
   return { cycle, txns };
 }
@@ -1904,25 +1940,25 @@ function commitBadge(i, size = 44) {
 function commitItems(off = 0) {
   const s = R.S(), today = C.todayEpoch();
   let cycle = C.cycleFor(today, s.cycleStart);
-  for (let k = 0; k < off; k++) cycle = C.cycleFor(cycle.nextStart, s.cycleStart);
+  for (let k = 0; k < off; k++) cycle = C.nextCycle(cycle, s.cycleStart);
   for (let k = 0; k > off; k--) cycle = C.previousCycle(cycle, s.cycleStart);
   const lo = off === 0 ? -1e9 : cycle.start; // other months: only that month's own payments
   const out = [];
   const push = (o) => { const [gk, gt] = commitGroupOf(o.kind, o.refId, o.name); out.push({ incoming: false, payable: false, paid: false, gk, gt, ...o }); };
   for (const b of off < 0 ? [] : R.data.bills) {
     C.occurrences(b.nextDue, b.frequency, b.everyN, b.nextDue, cycle.nextStart, b.anchorDay).forEach((d, idx) => {
-      if (d >= lo) push({ kind: b.kind === 'SUB' ? 'SUB' : 'BILL', refId: b.id, name: b.name, sub: C.describeFreq(b.frequency, b.everyN), amount: b.amount * R.rateOf(b.currency), date: d, payable: idx === 0 && off === 0 });
+      if (d >= lo) push({ kind: b.kind === 'SUB' ? 'SUB' : 'BILL', refId: b.id, name: b.name, sub: C.describeFreq(b.frequency, b.everyN), amount: b.amount * R.rateOf(b.currency), date: d, payable: idx === 0 && (off === 0 || off === 1) });
     });
   }
   for (const i of off < 0 ? [] : R.data.installments) {
     const kind = String(i.type).toLowerCase() === 'credit card' ? 'CARD' : 'INSTALLMENT';
     C.plan(i.amount, i.total, i.paid, i.firstDue).unpaidDueIn(lo, cycle.nextStart).forEach((d, idx) =>
-      push({ kind, refId: i.id, name: i.name, sub: `${i.paid + idx + 1} of ${i.total}`, amount: i.amount, date: d, payable: idx === 0 && off === 0 }));
+      push({ kind, refId: i.id, name: i.name, sub: `${i.paid + idx + 1} of ${i.total}`, amount: i.amount, date: d, payable: idx === 0 && (off === 0 || off === 1) }));
   }
   for (const c of off < 0 ? [] : R.data.circles) {
     const cir = C.circle(c);
     cir.plan.unpaidDueIn(lo, cycle.nextStart).forEach((d, idx) =>
-      push({ kind: 'CIRCLE', refId: c.id, name: c.name, sub: `Gam'eya · ${cir.dueMonthNumber(d)} of ${c.months}`, amount: c.share, date: d, payable: idx === 0 && off === 0 }));
+      push({ kind: 'CIRCLE', refId: c.id, name: c.name, sub: `Gam'eya · ${cir.dueMonthNumber(d)} of ${c.months}`, amount: c.share, date: d, payable: idx === 0 && (off === 0 || off === 1) }));
   }
   for (const l of off < 0 ? [] : R.data.loans) {
     if (l.closed) continue;
@@ -1966,7 +2002,7 @@ function commitItems(off = 0) {
 const plainTxnsOn = (d) => R.data.txns.filter((t) => t.epochDay === d && !t.source && t.type !== 'TRANSFER');
 
 /** An item can be ticked when it is an unpaid payment of this month (not income, not a loan). */
-const selectable = (i, off) => off === 0 && !i.paid && !i.incoming && payKind(i.kind) != null;
+const selectable = (i, off) => (off === 0 || (off === 1 && i.payable)) && !i.paid && !i.incoming && payKind(i.kind) != null;
 const selKey = (i) => `${i.kind}:${i.refId}:${i.date}`;
 
 /** Selected items as payment lines for R.payGroup: one line per item with a count. */
@@ -2043,7 +2079,8 @@ function commitOverview() {
   let html = glanceCard(off) + card(`${label(off === 0 ? 'Left to pay this month' : 'Commitments this month')}<div class="big hero-n">${money(off === 0 ? left : total)} ${base()}</div>
     <div>${off !== 0 ? `${all.filter((i) => !i.incoming).length} payments` : n === 0 ? 'Nothing left to pay. Well done!' : `${n} ${n === 1 ? "payment" : "payments"} to go`}</div><div class="small">${esc(monthName)}</div>
     ${off === 0 && total > 0 ? `<div class="hbar"><i style="width:${Math.round((total - left) / total * 100)}%"></i></div><div class="small">Paid ${money(total - left)} of ${money(total)}</div>` : ''}
-    ${off === 0 && n > 0 ? `<button class="btn filled wide pad-t" data-act="pay-all">Pay all of ${esc(C.fmtMonth(cycle.start))} (${money(left)})</button>` : ''}`, 'primary');
+    ${off === 0 && n > 0 ? `<button class="btn filled wide pad-t" data-act="pay-all">Pay all of ${esc(C.fmtMonth(cycle.start))} (${money(left)})</button>` : ''}
+    ${off === 1 && all.some((i) => selectable(i, 1)) ? `<div class="small pad-t">Already got paid? Tick what you want to pay now. It is dated the 1st of next month so it counts there.</div><button class="btn tonal wide pad-t" data-act="pay-next-all">Pay all of next month now</button>` : ''}`, 'primary');
   if (ui.bulkUndo) html += card(`<div class="row-flex"><div class="grow"><b class="good-t">✓ ${esc(ui.bulkUndo.text)}</b></div><button class="btn text" data-act="bulk-undo">Undo</button><button class="btn text" data-act="bulk-dismiss">OK</button></div>`, 'tonal');
   if (dueNow.length) {
     const sum = dueNow.reduce((a, i) => a + i.amount, 0), lateN = dueNow.filter((i) => i.date < today).length;
@@ -2132,7 +2169,8 @@ function commitOverview() {
 }
 
 /** Confirm sheet: amounts (bills can change), the total, and what is left after. */
-function confirmPaySheet(items) {
+function confirmPaySheet(items, off = 0) {
+  const payDay = off === 1 ? commitItems(1).cycle.start : null; // next month's payments are dated on that month's first day so they count there
   const lines = selectedLines(items);
   if (!lines.length) return;
   const bal = Object.values(R.balances()).reduce((a, v) => a + v, 0);
@@ -2156,7 +2194,7 @@ function confirmPaySheet(items) {
         const each = inp ? parseFloat(inp.value) : NaN;
         return { ...l, each: inp && each > 0 ? each : null };
       });
-      const undo = R.payGroup({ items: ls });
+      const undo = R.payGroup({ items: ls }, payDay);
       ui.cSel = {};
       ui.bulkUndo = { undo, text: `${items.length} ${items.length === 1 ? 'payment' : 'payments'} paid · ${money(total(root))} ${base()}` };
       render();
@@ -2571,6 +2609,8 @@ function reviewCard(p, i, warn) {
     `<label class="field"><span>Amount</span><div class="input-wrap"><input data-rv="amount" data-i="${i}" inputmode="decimal" value="${esc(p.amount ? String(p.amount) : '')}" autocomplete="off"></div></label>` +
     (money ? `<label class="field"><span>Category</span><div class="input-wrap"><select data-rv="category" data-i="${i}"><option value="">—</option>${names.map((n) => `<option ${n === p.category ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div></label>` : `<label class="field"><span>Person</span><div class="input-wrap"><input data-rv="person" data-i="${i}" value="${esc(p.person || '')}" autocomplete="off"></div></label>`) +
     `<label class="field"><span>Note</span><div class="input-wrap"><input data-rv="note" data-i="${i}" value="${esc(p.note)}" autocomplete="off"></div></label>` +
+    (p.type === 'expense' ? `<div class="chips">${[['NEED', 'Need'], ['WANT', 'Want']].map(([v, l]) => `<button type="button" class="chip ${p.need === v ? 'on' : ''}" data-act="rv-need" data-i="${i}" data-v="${v}">${esc(tr(l))}</button>`).join('')}</div>` +
+      `<label class="check-row"><input type="checkbox" data-rv="exceptional" data-i="${i}" ${p.exceptional ? 'checked' : ''}> <span>${esc(tr('Exceptional (one-off)'))}</span></label>` : '') +
     `<label class="field"><span>Date</span><div class="input-wrap"><input data-rv="date" data-i="${i}" type="date" value="${esc(p.date)}"></div></label>` +
     (loan ? `<label class="field"><span>Pay back by</span><div class="input-wrap"><input data-rv="dueDate" data-i="${i}" type="date" value="${esc(p.dueDate || '')}"></div></label>` : '') +
     (warn ? `<div class="small warn-t">⚠ ${esc(warn)}</div>` : '') + `<div class="small bad-t" data-rvp="${i}">${esc(AI.problem(p) || '')}</div>`);
@@ -2618,7 +2658,7 @@ function assistantPage() {
   const quick = !ch.busy && !ch.draft && !ch.review ? `<div class="qchips">${QUICK_REPLIES.map((q) => `<button type="button" class="chip" data-act="ai-quick" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>` : '';
   return bar + `<main class="page chatpage"><div id="chat">${intro}${ch.bubbles.map(chatBubble).join('')}${ch.review ? `<div class="rv">${reviewHtml(ch.review)}</div>` : ''}${ch.busy && !ch.review ? '<div class="small">…</div>' : ''}</div>
     ${ch.voice ? `<div class="small">${esc(ch.voice)}</div>` : ''}
-    <div class="chatbar">${quick}${ch.smart ? `<div class="small">Deeper thinking (Sonnet) for the next message only. About 15 times the cost of a normal reply.</div>` : ''}<div class="chatrow"><button class="icon-btn" data-act="ai-photo" data-cam="1" aria-label="Camera" ${ch.busy ? 'disabled' : ''}>📷</button><button class="icon-btn" data-act="ai-photo" aria-label="Photo" ${ch.busy ? 'disabled' : ''}>🖼</button><button class="icon-btn" data-act="ai-smart" aria-label="Think deeper" ${ch.busy ? 'disabled' : ''}>${ch.smart ? '🧠' : '💡'}</button>${SpeechRec ? `<button class="icon-btn" data-act="ai-mic" aria-label="${esc(tr('Speak'))}" ${ch.busy ? 'disabled' : ''}>${MIC_SVG}</button>` : ''}<input id="ai-in" placeholder="Write to Miqrish" value="${esc(ch.draft)}" autocomplete="off"><button class="btn filled" data-act="ai-send" ${ch.busy ? 'disabled' : ''}>Send</button></div></div></main>`;
+    <div class="chatbar">${quick}${ch.smart ? `<div class="small">Deeper thinking (Sonnet) for the next message only. About 15 times the cost of a normal reply.</div>` : ''}<div class="chatrow"><button class="icon-btn" data-act="ai-photo" data-cam="1" aria-label="Camera" ${ch.busy ? 'disabled' : ''}>📷</button><button class="icon-btn" data-act="ai-photo" aria-label="Photo" ${ch.busy ? 'disabled' : ''}>🖼</button><button class="icon-btn" data-act="ai-smart" aria-label="Think deeper" ${ch.busy ? 'disabled' : ''}>${ch.smart ? '🧠' : '💡'}</button>${SpeechRec ? `<button class="icon-btn" data-act="ai-mic" aria-label="${esc(tr('Speak'))}" ${ch.busy ? 'disabled' : ''}>${MIC_SVG}</button>` : ''}<textarea id="ai-in" rows="1" dir="auto" placeholder="Write to Miqrish" autocomplete="off">${esc(ch.draft)}</textarea><button class="btn filled" data-act="ai-send" ${ch.busy ? 'disabled' : ''}>Send</button></div></div></main>`;
 }
 function aiSession() {
   const ch = ui.chat;
@@ -3264,6 +3304,7 @@ async function updateBadge() {
 // ---------- Actions ----------
 
 const actions = {
+  'salary-arrived': () => salaryArrivedSheet(),
   'mp-open': (el) => { const ym = +el.dataset.ym; ui.mp.open = ui.mp.open === ym ? null : ym; render(); },
   'mp-save': () => { const v = C.parseNumber($('#monthplan [name="living"]').value); R.setSetting('livingBase', v > 0 ? v : 0); toast('Saved'); },
   'mp-living': (el) => livingSheet(+el.dataset.ym),
@@ -3291,6 +3332,7 @@ const actions = {
   'ai-photo': (el) => aiPhoto(!!(el && el.dataset && el.dataset.cam)),
   'ai-smart': () => { ui.chat.smart = !ui.chat.smart; render(); },
   'rv-del': (el) => { const rv = ui.chat.review; if (rv) { rv.items.splice(+el.dataset.i, 1); rv.warnings.splice(+el.dataset.i, 1); render(); } },
+  'rv-need': (el) => { const rv = ui.chat.review; const p = rv?.items[+el.dataset.i]; if (!p) return; p.need = p.need === el.dataset.v ? '' : el.dataset.v; render(); },
   'rv-add': () => { const rv = ui.chat.review; if (rv) { rv.items.push(AI.blankProposal()); rv.warnings.push(null); render(); } },
   'rv-cancel': () => { const rv = ui.chat.review; ui.chat.review = null; rv?.resolve(null); render(); },
   'rv-ok': () => { const rv = ui.chat.review; if (!rv || !rvReady(rv)) return; ui.chat.review = null; rv.resolve(rv.items); render(); },
@@ -3497,8 +3539,9 @@ const actions = {
     const cur = ui.cOpen[g] != null ? ui.cOpen[g] : out.some((i) => i.gk === g && !i.paid && !i.incoming && i.date < today);
     ui.cOpen[g] = !cur; render();
   },
-  'sel-pay': () => { const { out } = commitItems(0); confirmPaySheet(out.filter((i) => selectable(i, 0) && ui.cSel && ui.cSel[selKey(i)])); },
-  'cg-pay': (el) => { const { out } = commitItems(0); confirmPaySheet(out.filter((i) => i.gk === el.dataset.g && selectable(i, 0))); },
+  'sel-pay': () => { const o = ui.cOff || 0, { out } = commitItems(o); confirmPaySheet(out.filter((i) => selectable(i, o) && ui.cSel && ui.cSel[selKey(i)]), o); },
+  'pay-next-all': () => { const { out } = commitItems(1); confirmPaySheet(out.filter((i) => selectable(i, 1)), 1); },
+  'cg-pay': (el) => { const o = ui.cOff || 0, { out } = commitItems(o); confirmPaySheet(out.filter((i) => i.gk === el.dataset.g && selectable(i, o)), o); },
   'pay-all': () => { const { out } = commitItems(0); confirmPaySheet(out.filter((i) => selectable(i, 0))); },
   'due-pay': () => { const { out, today } = commitItems(0); confirmPaySheet(out.filter((i) => selectable(i, 0) && i.date <= today)); },
   'due-review': () => {
@@ -3718,7 +3761,7 @@ document.addEventListener('change', (e) => {
 });
 document.addEventListener('input', (e) => {
   if (e.target.id === 'qa') { ui.quickText = e.target.value; ui.quickHint = false; }
-  if (e.target.id === 'ai-in') ui.chat.draft = e.target.value;
+  if (e.target.id === 'ai-in') { ui.chat.draft = e.target.value; e.target.style.height = 'auto'; e.target.style.height = Math.min(e.target.scrollHeight, 140) + 'px'; }
   if (e.target.id === 'conv-amt') { ui.conv.amount = e.target.value; convRefresh(); }
   if (e.target.name === 'price' && cur().r === 'plan') { ui.plan.price = e.target.value; $('#afford-out').innerHTML = affordOut(); }
   if (e.target.name === 'months' && cur().r === 'plan') { ui.plan.months = e.target.value; $('#afford-out').innerHTML = affordOut(); }
@@ -3734,6 +3777,7 @@ function rvEdit(e) {
   else if (f === 'type') { p.type = v; if (v !== 'loan_received' && v !== 'loan_given') p.dueDate = null; if (e.type === 'change') { render(); return; } }
   else if (f === 'person') p.person = v.trim() || null;
   else if (f === 'dueDate') p.dueDate = v || null;
+  else if (f === 'exceptional') p.exceptional = e.target.checked;
   else p[f] = v;
   rvRefresh();
 }
@@ -3741,7 +3785,7 @@ document.addEventListener('input', rvEdit);
 document.addEventListener('change', rvEdit);
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && e.target.id === 'qa') { e.preventDefault(); quickSubmit(); }
-  if (e.key === 'Enter' && e.target.id === 'ai-in') { e.preventDefault(); aiSend(); }
+  if (e.key === 'Enter' && e.target.id === 'ai-in' && !e.shiftKey && !matchMedia('(pointer: coarse)').matches) { e.preventDefault(); aiSend(); }
 });
 
 document.addEventListener('input', async (e) => {

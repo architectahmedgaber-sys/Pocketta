@@ -27,6 +27,8 @@ class DailyWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
             repo.ensureSalary()
             repo.skipCircleTurns()
             val today = LocalDate.now()
+            // The salary is never recorded by itself: if the day it was expected has passed, say so (once a day) until the person presses the button.
+            repo.salaryWatch(today).second.takeIf { it > 0 }?.let { Notifier.salaryLate(applicationContext, it, p.lang) }
             val auto = runCatching { repo.autoPostBills(today) }.getOrDefault(emptyList())
             if (auto.isNotEmpty()) Notifier.autoPosted(applicationContext, auto, p.baseCurrency, p.lang)
             val items = repo.upcoming(p, today.plusDays(15))

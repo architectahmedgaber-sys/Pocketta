@@ -41,7 +41,7 @@ class QuickAiSink(private val repo: Repo) : QuickAi.Sink {
             "expense" -> repo.saveTxn(
                 Txn(type = TxType.EXPENSE, amount = p.amountEgp, currency = pr.baseCurrency, rate = 1.0, walletId = repo.newRecordWallet(),
                     categoryId = category(p.category, p.note, TxType.EXPENSE) ?: pr.lastCategory.takeIf { it != 0L },
-                    note = p.note.ifBlank { p.category }, epochDay = p.date.toEpochDay(), tags = Tags.join(Tags.split(p.tags)))
+                    note = p.note.ifBlank { p.category }, epochDay = p.date.toEpochDay(), tags = Tags.join(Tags.split(p.tags)), need = p.need, exceptional = p.exceptional)
             )
             "income" -> repo.saveTxn(
                 Txn(type = TxType.INCOME, amount = p.amountEgp, currency = pr.baseCurrency, rate = 1.0, walletId = repo.newRecordWallet(),

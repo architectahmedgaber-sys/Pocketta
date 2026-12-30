@@ -21,7 +21,7 @@ export const EXPENSE_SEED = [
 export const INCOME_SEED = ['Salary', "Gam'eya payout", 'Borrowed', 'Loan repaid', 'Side work', 'Gift', 'Other income'];
 
 const DEFAULT_SETTINGS = {
-  onboarded: false, cycleStart: 1, baseCurrency: 'EGP', country: '', salary: 0, salaryDay: 1, salaryWallet: 0, salaryHeld: 0,
+  onboarded: false, cycleStart: 1, baseCurrency: 'EGP', country: '', salary: 0, salaryDay: 1, salaryWallet: 0, salaryHeld: 0, cycleStarts: '',
   savingsPerMonth: 0, budgetAlert: true, rates: {}, lastCategory: 0, lastWallet: 0, pinHash: '', pinSalt: '', overAlert: '',
   // 1.3: look, savings goal, today's rates from the internet (your own rates still win)
   theme: 'AUTO', goalName: '', goalAmount: 0, goalSaved: 0, goals: [], piggy: [], piggyTarget: 0, piggyAuto: 0, piggyAutoPct: 0, piggyAutoDone: 0, limitAlert: true, limitDismissed: '', addFields: {},
@@ -71,6 +71,7 @@ export async function load() {
   try { raw = await idb('readonly', (s) => s.get(KEY)); } catch (e) { console.warn(e); }
   if (!raw) { try { raw = JSON.parse(localStorage.getItem('pocketta-data') || 'null'); } catch { raw = null; } }
   data = normalize(raw) || empty();
+  S();
   C.setCurrencyFormat(data.settings.baseCurrency);
   try { navigator.storage && navigator.storage.persist && navigator.storage.persist(); } catch { /* fine */ }
 }
@@ -115,7 +116,13 @@ function normalize(raw) {
 // Ids are unique across devices (time + random), so a later Google-account sync can merge records safely.
 let lastId = 0;
 export const nextId = () => (lastId = Math.max(lastId + 1, Date.now() * 1000 + Math.floor(Math.random() * 1000)));
-export const S = () => data.settings;
+let lastStarts = null;
+/** The settings. Also keeps the month starts (the days the salary arrived) in step with what is saved, so every month is worked out the same way. */
+export const S = () => {
+  const st = data.settings;
+  if (st.cycleStarts !== lastStarts) { lastStarts = st.cycleStarts; C.setArrivals(C.parseArrivals(st.cycleStarts)); }
+  return st;
+};
 export function setSetting(k, v) { data.settings[k] = v; changed(); }
 /** The country picked in the app (old data has none, so it is read from the currency: Egypt for EGP). */
 export const country = () => countryFor(S().country, S().baseCurrency);
@@ -189,6 +196,7 @@ export function importJson(text) {
   const d = normalize(raw);
   if (!d) return false;
   data = d;
+  S();
   C.setCurrencyFormat(data.settings.baseCurrency);
   changed();
   return true;
@@ -313,10 +321,10 @@ export function finishFreshStart(balance, salaryArrived, paidMode) {
     { const delta = balance - walletBalance(wid);
       if (delta > 0.005) data.txns.push(txn({ type: 'INCOME', amount: delta, currency: S().baseCurrency, rate: 1, walletId: wid, note: 'Starting balance', epochDay: cycle.start, source: 'OPENING' }));
       else setOpening(); }
-    if (salaryArrived) ensureSalary();
+    if (salaryArrived) postSalaryNow();
     if (paidMode === FRESH_PAID_FROM_START) replayAll();
   } else {
-    if (salaryArrived) ensureSalary();
+    if (salaryArrived) postSalaryNow();
     // Paid payments are written as real records (so the month shows them), then the balance is set to what the person typed.
     if (paidMode === FRESH_PAID_NOW) replayAll();
     // The typed balance is the whole truth: money this month starts with, not "left from last month".
@@ -581,14 +589,14 @@ export function groupPayments(monthStart) {
   return [...groups.values()].sort((a, b) => b.total - a.total);
 }
 /** Marks every item of a group as paid. Returns what is needed to undo it. */
-export function payGroup(group) {
+export function payGroup(group, day = null) {
   const undo = { txnIds: [], bills: [] };
   const before = new Set(data.txns.map((t) => t.id));
   for (const it of group.items) {
     for (let k = 0; k < it.n; k++) {
-      if (it.kind === 'BILL') { const b = byId(data.bills, it.id); if (b) { undo.bills.push([b.id, b.nextDue]); payBill(b, it.each ?? null); } }
-      if (it.kind === 'INSTALLMENT') { const x = byId(data.installments, it.id); if (x) payInstallment(x); }
-      if (it.kind === 'CIRCLE') { const x = byId(data.circles, it.id); if (x) payCircle(x); }
+      if (it.kind === 'BILL') { const b = byId(data.bills, it.id); if (b) { undo.bills.push([b.id, b.nextDue]); payBill(b, it.each ?? null, day ?? C.todayEpoch()); } }
+      if (it.kind === 'INSTALLMENT') { const x = byId(data.installments, it.id); if (x) payInstallment(x, day); }
+      if (it.kind === 'CIRCLE') { const x = byId(data.circles, it.id); if (x) payCircle(x, day); }
     }
   }
   undo.txnIds = data.txns.filter((t) => !before.has(t.id)).map((t) => t.id);
@@ -858,6 +866,8 @@ export function deleteLoan(l) {
 // ---------- Salary ----------
 
 export function salaryDateIn(cycle, day) {
+  // A month that began the day the salary arrived: that day is the salary day.
+  if (C.isArrival(cycle.start)) return cycle.start;
   const { y, m } = C.ymd(cycle.start);
   const next = m === 12 ? [y + 1, 1] : [y, m + 1];
   return [C.startIn(y, m, day), C.startIn(next[0], next[1], day)].find((d) => cycle.contains(d)) ?? null;
@@ -867,7 +877,9 @@ export const salaryFor = (d) => P.stepAt(S().salarySteps, P.ymOf(d)) ?? S().sala
 /** The month (as a P.ymOf number) the current salary belongs to. */
 export function salaryYm(today = C.todayEpoch()) {
   const s = S();
-  return P.ymOf(salaryDateIn(C.cycleFor(today, s.cycleStart), s.salaryDay) ?? today);
+  const cycle = C.cycleFor(today, s.cycleStart);
+  if (C.isArrival(cycle.start)) { const i = C.labelMonthIdx(cycle.start, s.cycleStart); return P.ymOf(C.epochOf(Math.floor(i / 12), (i % 12) + 1, 1)); }
+  return P.ymOf(salaryDateIn(cycle, s.salaryDay) ?? today);
 }
 /**
  * The one place the salary changes. From this month (or earlier): the normal salary becomes [amount] and the salary already
@@ -889,20 +901,69 @@ export function changeSalary(amount, fromYm) {
   changed();
   ensureSalary();
 }
-/** Records this month's salary on its day, once per cycle. */
+/** Writes the salary record of [cycle] on [d] unless this month already has one. */
+function postSalaryRecord(cycle, d, amount) {
+  if (!(amount > 0)) return false;
+  if (data.txns.some((t) => t.source === 'SALARY' && cycle.contains(t.epochDay))) return false;
+  data.txns.push(txn({ type: 'INCOME', amount, walletId: defaultWallet(), categoryId: categoryNamed('Salary', 'INCOME'), note: 'Salary', epochDay: d, source: 'SALARY' }));
+  changed();
+  return true;
+}
+/**
+ * The salary is never recorded by itself any more: the person presses "Salary arrived" (salaryArrived).
+ * This only runs once: it saves the month that is running now as the first month that starts on a saved day, so nothing in it changes.
+ * (A brand new install gets this month's salary written once, the way it always was.)
+ */
 export function ensureSalary(today = C.todayEpoch()) {
   skipCircleTurns();
   const s = S();
+  if (!s.onboarded || (s.cycleStarts || '').trim()) return;
   const cycle = C.cycleFor(today, s.cycleStart);
   const d = salaryDateIn(cycle, s.salaryDay);
-  if (d == null || today < d) return;
-  const salary = salaryFor(d);
-  if (!(salary > 0)) return;
-  if (s.salaryHeld === cycle.start) return; // after a fresh start: this month's salary has not arrived yet
-  if (data.txns.some((t) => t.source === 'SALARY' && cycle.contains(t.epochDay))) return;
-  const w = defaultWallet();
-  data.txns.push(txn({ type: 'INCOME', amount: salary, walletId: w, categoryId: categoryNamed('Salary', 'INCOME'), note: 'Salary', epochDay: d, source: 'SALARY' }));
+  if (d != null && s.salaryHeld !== cycle.start && today >= d) postSalaryRecord(cycle, d, salaryFor(d));
+  s.cycleStarts = C.formatArrivals([cycle.start]);
   changed();
+}
+/** Start over: writes this month's salary now (it has arrived), in the month that is running. */
+export function postSalaryNow(today = C.todayEpoch()) {
+  ensureSalary(today);
+  const s = S(), cycle = C.cycleFor(today, s.cycleStart);
+  const d = salaryDateIn(cycle, s.salaryDay) ?? cycle.start;
+  postSalaryRecord(cycle, d, salaryFor(d));
+}
+/** When the next salary is expected and how many days late it is (0 = not late). */
+export function salaryWatch(today = C.todayEpoch()) {
+  const s = S();
+  return { expected: C.expectedArrival(s.cycleStart), late: C.salaryLateDays(today, s.cycleStart) };
+}
+/**
+ * "Salary arrived": writes the salary on [day] and starts the new month that day. What was spent before [day] stays in the old month,
+ * from [day] on it is the new one. Payments made early for next month on the day the salary was expected move to [day].
+ * Returns false if [day] is not after the last month's start, is in the future, or the amount is empty.
+ */
+export function salaryArrived(day, amount, today = C.todayEpoch()) {
+  ensureSalary(today);
+  const s = S();
+  const starts = C.arrivalDays();
+  const last = starts[starts.length - 1];
+  if (last == null) return false;
+  const running = C.cycleFor(today, s.cycleStart);
+  if (running.start === last && !data.txns.some((t) => t.source === 'SALARY' && running.contains(t.epochDay)) && amount > 0 && day >= running.start && day <= today) {
+    // This month began without its salary (after "Start over"): the salary belongs to the month that is running.
+    postSalaryRecord(running, day, amount); s.salaryHeld = 0; changed();
+    return true;
+  }
+  if (day <= last || day > today || !(amount > 0)) return false;
+  const expected = C.expectedArrival(s.cycleStart);
+  s.cycleStarts = C.formatArrivals([...starts, day]);
+  S();
+  data.txns.push(txn({ type: 'INCOME', amount, walletId: defaultWallet(), categoryId: categoryNamed('Salary', 'INCOME'), note: 'Salary', epochDay: day, source: 'SALARY' }));
+  if (expected != null && expected < day) {
+    for (const t of data.txns) if (t.epochDay === expected && (t.source === 'BILL' || t.source === 'INSTALLMENT' || t.source === 'CIRCLE' || t.source === 'LOAN')) t.epochDay = day;
+  }
+  s.salaryHeld = 0;
+  changed();
+  return true;
 }
 
 // ---------- Totals ----------
